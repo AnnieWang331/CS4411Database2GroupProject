@@ -59,7 +59,7 @@ our helper \texttt{query\_all} follows \texttt{LastEvaluatedKey} until the last 
 
 \subsection{Single-Table Layout}\label{sec:dm-layout}
 
-We store all eight item types in one table, \texttt{BrainstormBoard}, which is called a
+We store all 8 item types in one table (\texttt{BrainstormBoard}), which is called a
 \emph{single-table design} (Table~\ref{tab:items}). The keys \texttt{PK} and \texttt{SK} are
 strings, and each key value starts with an uppercase prefix joined with \texttt{\#}.
 
@@ -101,12 +101,12 @@ strings, and each key value starts with an uppercase prefix joined with \texttt{
 \texttt{ROOM\#\textless room\_id\textgreater}. These items form one \emph{item collection}, kept
 in sort-key order, so one \texttt{Query} can read any range of them. DynamoDB places data by a
 hash of the partition key~\cite{elhemali2022}, so a whole class also sends its traffic to one
-key, which we test in Section~\ref{sec:evaluation}. Only three things live outside the room: join
+key, which we test in Section~\ref{sec:evaluation}. Only 3 things live outside the room: join
 codes, which need their own key to stay unique; the room's entry in the sparse index GSI1, which
 lists an instructor's rooms~\cite{sparse}; and connection lookups, because a WebSocket disconnect
 event only carries the connection id.
 
-\paragraph{The sort-key order is part of the design.} Inside a room the prefixes sort as
+\paragraph{Sort-key order matters.} Inside a room the prefixes sort as
 \texttt{COMMENT\#} \textless{} \texttt{IDEA\#} \textless{} \texttt{META} \textless{}
 \texttt{USER\#} \textless{} \texttt{VOTE\#} \textless{} \texttt{WS\#}. So a board load is one
 range~\cite{key-conditions}: up to \texttt{META} from \texttt{IDEA\#} gives the room and its
@@ -124,7 +124,7 @@ word~\cite{reserved-words}, every expression refers to it as \texttt{\#status}.
 
 \subsection{Enforcing Rules with Condition Expressions}\label{sec:dm-rules}
 
-The board has four rules: activity only in open rooms, one vote per student per idea, no shared
+The board has 4 rules: activity only in open rooms, one vote per student per idea, no shared
 join codes among open rooms, and only the owner closes a room. The obvious way to enforce them,
 \emph{check-then-write}, is a race. Between reading the room and writing, the room can close, or
 the same student can vote again from a second tab, and both requests pass the check. DynamoDB
@@ -180,10 +180,10 @@ call~\cite{transactions}. Table~\ref{tab:rules} lists every action.
 \paragraph{How the conditions work.} Uniqueness comes from keys: DynamoDB never stores two items
 with the same key, so a vote marker keyed by user and idea plus
 \texttt{attribute\_not\_exists(PK)} rejects a second vote, and the \texttt{CODE\#} item does the
-same for join codes. A code item may be reused once it has expired, because TTL can take days to
-delete it~\cite{ttl}. Counter updates are guarded by \texttt{attribute\_exists(PK)}, because an
-update on a missing key would create a new item~\cite{update-expressions}, here a broken idea
-holding only a count. The code still reads the room before writing, but only to copy its
+same for join codes. Since TTL can take days to delete it~\cite{ttl}, a code item can be reused once it's
+expired. Since an update on a missing key would create a new item~\cite{update-expressions}
+(here, a broken idea holding only a count), counter updates are guarded by
+\texttt{attribute\_exists(PK)}. The code still reads the room before writing, but only to copy its
 \texttt{expires\_at} onto the new item; for posts and comments, ``+ \texttt{:exp}'' makes sure
 that copy is right. The decision is always made by the condition.
 
@@ -192,14 +192,14 @@ order~\cite{transactions, transactwriteitems}. Our wrapper \texttt{transact\_wri
 (\texttt{transactions.py}) exposes this as \texttt{failed(i)}, so for a vote, action~0 means the
 room is closed and action~1 means the student already voted. The API turns these into errors
 such as \texttt{409 already\_voted}, shown in Section~\ref{sec:demo}. Conflicts and throttling
-are retried as described in Section~\ref{sec:features}; failed conditions never are.
+are retried as described in Section~\ref{sec:features}; failed conditions aren't.
 
 \paragraph{The room check has a cost.} A \texttt{ConditionCheck} counts as touching the item, and
 two transactions touching the same item at once conflict~\cite{transactions}. Every post, vote
-and comment checks the room's \texttt{META} item, so that is where a busy class collides. In our
+and comment checks the room's \texttt{META} item, so that's where a busy class collides. In our
 AWS benchmark (\texttt{scripts/benchmark.py}, 300 simulated students in one room), votes had
 1,688 conflicts with the check and 16 without it (Section~\ref{sec:evaluation}). We kept it so a
-closed board cannot change.
+closed board can't change.
 
 \subsection{Design Trade-offs}\label{sec:dm-tradeoffs}
 
@@ -218,4 +218,4 @@ room's connections with one \texttt{Query}, and the \texttt{CONN\#} item lets a 
 the room. A GSI on the connection id would replace the second item, but GSI reads are eventually
 consistent~\cite{gsi}, so a quick connect-then-disconnect could miss it. Disconnect events are
 also best-effort~\cite{apigw-connect}, so failed sends (\texttt{GoneException}) and TTL clean up
-what is left.
+what's left.
