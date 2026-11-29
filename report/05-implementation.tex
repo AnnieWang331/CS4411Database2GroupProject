@@ -1,28 +1,153 @@
-% not written yet, except the websocket paragraph in 5.3.
+% the figure needs tikz with the positioning and arrows.meta libraries. main.tex loads them.
+%
+% every name, count and setting here was checked against src/brainstorm/, template.yaml and
+% web/js/.
 
 \section{Implementation}\label{sec:implementation}
 
 \subsection{System Overview}
 
-\textit{To be written.}
+Figure~\ref{fig:architecture} shows the deployed system (\texttt{ca-central-1}). It's
+serverless: AWS only runs our code when a request or a table change arrives, and the table uses
+on-demand capacity (Section~\ref{sec:features}).
+
+\begin{figure}[htbp]
+  \centering
+  \footnotesize
+  \begin{tikzpicture}[
+      box/.style={draw, rounded corners=2pt, align=center, minimum height=8mm, inner sep=2pt},
+      arr/.style={-{Stealth[length=2mm]}, thick},
+      lbl/.style={font=\scriptsize, align=center},
+    ]
+    \node[box, text width=19mm, minimum height=23mm] (browser) at (0,-0.75)
+      {Browser\\(student or\\instructor)};
+    \node[box, text width=22mm] (cdn) at (0,-3.1) {CloudFront + S3\\(web client)};
+    \node[box, text width=22mm] (http) at (3.6,0) {API Gateway\\HTTP API};
+    \node[box, text width=22mm] (wsapi) at (3.6,-1.5) {API Gateway\\WebSocket API};
+    \node[box, text width=22mm] (api) at (7.5,0) {API Lambda\\\texttt{api.py}};
+    \node[box, text width=22mm] (wsfn) at (7.5,-1.5) {WS Lambda\\\texttt{ws.py}};
+    \node[box, text width=22mm] (stream) at (7.5,-3.1) {Stream Lambda\\\texttt{broadcast.py}};
+    \node[box, text width=27mm, minimum height=23mm] (table) at (12.0,-0.75)
+      {DynamoDB table\\\texttt{BrainstormBoard}\\(on-demand)};
+
+    \draw[arr] (browser.east |- http.west) -- node[lbl, above] {HTTPS} (http.west);
+    \draw[arr] (http) -- node[lbl, above] {request} (api);
+    \draw[arr] (api.east) -- node[lbl, above] {reads and\\transactions} (table.west |- api.east);
+    \draw[arr, {Stealth[length=2mm]}-{Stealth[length=2mm]}] (browser.east |- wsapi.west)
+      -- node[lbl, above] {socket} (wsapi.west);
+    \draw[arr] (wsapi) -- node[lbl, above] {connect,\\disconnect} (wsfn);
+    \draw[arr] (wsfn.east) -- node[lbl, above] {connection\\items} (table.west |- wsfn.east);
+    \draw[arr] ([xshift=6mm]table.south) |- node[lbl, pos=0.25, right] {stream\\records}
+      ([yshift=-1.5mm]stream.east);
+    \draw[arr, {Stealth[length=2mm]}-{Stealth[length=2mm]}] ([yshift=1.5mm]stream.east)
+      -| node[lbl, pos=0.25, above] {list/delete\\connections} ([xshift=-6mm]table.south);
+    \draw[arr] (stream.west) -| node[lbl, pos=0.75, left]
+      {\texttt{\scriptsize post\_to\_connection}} (wsapi.south);
+    \draw[arr] (cdn) -- node[lbl, right] {page} (browser);
+  \end{tikzpicture}
+  \caption{Deployed architecture. Board loads and every change to the board go along the top
+    row, and the middle row only records open sockets. The table's stream starts the stream
+    function, which pushes each change through the WebSocket API to every open board in the room,
+    and a browser reloads the board over HTTPS each time its socket opens.}
+  \label{fig:architecture}
+\end{figure}
+
+Every change to the board goes through the HTTP API, which runs \texttt{api.lambda\_handler}
+in one Lambda function. The stream function (\texttt{broadcast.lambda\_handler}) pushes each
+change to the browsers watching that room, and \texttt{ws.lambda\_handler} stores each open socket
+as items in the same table. Locally, the scripts \texttt{serve\_local.py} and
+\texttt{live\_local.py} run the same handlers against DynamoDB Local, so a grader doesn't need an AWS
+account. The local stream reader converts each record to Lambda's shape first, for reasons given
+in Section~\ref{sec:challenges}.
 
 \subsection{HTTP API}
 
-\textit{To be written.}
+\paragraph{1 handler \& 14 routes.} A \texttt{@route} decorator in \texttt{api.py} registers all
+14 routes, and the handler only checks input and translates (see \texttt{docs/api.md}). The
+rules themselves are the conditions in Table~\ref{tab:rules}. When one fails, the data layer
+raises an error such as \texttt{AlreadyVotedError}, and \texttt{ERROR\_STATUS} in
+\texttt{errors.py} maps it to a status: \texttt{409} for \texttt{room\_closed},
+\texttt{already\_voted} and \texttt{not\_voted}, \texttt{403} for \texttt{not\_room\_owner}, and
+\texttt{404} for a missing room or idea. When throttling or conflicts outlast the 5
+\texttt{transact\_write} attempts, the API returns \texttt{503 busy}, which a client can
+retry. A test fails if an error class is missing from the map.
+
+\paragraph{Response gaps.} Responses never include \texttt{PK}, \texttt{SK},
+\texttt{GSI1PK}, \texttt{GSI1SK} or \texttt{owner\_id}. Hiding \texttt{owner\_id} is most important.
+Since \texttt{X-User-Id} is not authenticated, the owner's id works as the password for closing the
+room. Ideas do expose their sort key (\texttt{idea\_sk}), because the vote and comment routes
+find an idea by its key. Clients percent-encode it, since it contains \texttt{\#}.
 
 \subsection{Live Updates with Streams, Lambda and WebSockets}\label{sec:impl-live}
 
-\textit{To be written.}
+\paragraph{From stream record to message.} The stream records each change to an item with the item
+before and after it~\cite{streams}. The function \texttt{to\_event} in \texttt{stream\_events.py}
+turns one record into one message, or none (Table~\ref{tab:messages}). It's pure, meaning it doesn't
+make any AWS call, so we test it with sample records.
 
-% moved here from 4.3, already written:
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{Live-update messages and the table changes that send them
+    (\texttt{stream\_events.to\_event}). Each message also carries \texttt{room\_id}.}
+  \label{tab:messages}
+  \begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    Message \texttt{type} & Table change that sends it \\
+    \midrule
+    \texttt{idea\_added} & Idea inserted \\
+    \texttt{vote\_count\_changed} & Idea updated and its \texttt{vote\_count} changed (sends the new
+      total) \\
+    \texttt{comment\_added} & Comment inserted (the idea's \texttt{comment\_count} update sends
+      nothing) \\
+    \texttt{participant\_joined} & Participant inserted (a later name change sends nothing) \\
+    \texttt{room\_closed} & Room updated from \texttt{open} to \texttt{closed} \\
+    \texttt{room\_expired} & Room deleted by TTL~\cite{ttl} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\paragraph{The trigger.} Lambda reads the stream through an \emph{event source mapping} (set in
+\texttt{template.yaml}) tuned for latency: batches of up to 25 records and no batching
+window. Filter criteria~\cite{lambda-filtering} drop records whose \texttt{entity\_type} is
+\texttt{CONNECTION}, \texttt{CONNECTION\_LOOKUP}, \texttt{VOTE} or \texttt{ROOM\_CODE}, so the
+function doesn't even start for them. A record that keeps failing would block its shard (a
+slice of the stream that's read in order), so the mapping splits the batch to find it, retries 3
+times, then reports it to an SQS queue. We tested this on AWS by breaking the URL of the
+Management API (the endpoint the stream function calls to send to a socket): the record was tried
+4 times and then appeared in the queue.
+
+\paragraph{The stream function.} \texttt{broadcast.py} groups a batch by room and lists each room's
+connections once. It sends with \texttt{post\_to\_connection}~\cite{apigw-connections}. Since
+disconnect events are best-effort~\cite{apigw-connect}, a connection's items can outlive its
+socket. Sending to it then fails with \texttt{GoneException}, so we delete that connection.
+After \texttt{room\_closed} or \texttt{room\_expired}, it closes every socket in the room.
+
+\paragraph{The client doesn't trust the order.} Streams keep order only within one
+item~\cite{streams}, and a retried record can reach a browser twice. So the client applies
+vote totals, not $+1$s, and ignores ideas, comments and participants it already has. Messages sent
+while a socket is down are lost, so on every socket open the client reloads the board over HTTPS
+and queues messages that arrive meanwhile. A dropped socket reconnects after 1 to 30 seconds,
+doubling each time, with jitter (a small random delay) so a whole class doesn't reconnect at once
+(\texttt{web/js/live.js}).
+
 \paragraph{WebSocket connects skip the check on purpose.} A whole class connects at once, so a
 room check on every connect would add to the conflicts on the room item
 (Section~\ref{sec:dm-rules}). Instead, the \texttt{connect} function in
 \texttt{connections.py} writes the \texttt{WS\#} and \texttt{CONN\#} items without a room
 condition and then reads the room again with a strongly consistent read~\cite{read-consistency}.
 If the room has closed by then, it deletes both items and refuses the connection. Otherwise any
-later close comes after our write, so the stream consumer will find the connection and tell it.
+later close comes after our write, so the stream function will find the connection and tell it.
 
 \subsection{Web Client and Deployment}
 
-\textit{To be written.}
+\paragraph{Web client.} The client in \texttt{web/} is plain HTML, CSS and JavaScript modules,
+with no framework and no build step. The proposal said ``for example, React'', but 4 screens
+didn't need one, and a grader can serve the folder as it is. Screens are hash routes such as
+\texttt{\#/room/\textless room\_id\textgreater}, so S3 and CloudFront serve plain files.
+
+\paragraph{Deployment.} Everything in Figure~\ref{fig:architecture} is one AWS SAM template,
+deployed with one \texttt{sam deploy}. The script \texttt{deploy\_web.py} then uploads the client
+with the stack's URLs in \texttt{config.js}. A test checks the template's table against
+\texttt{schema.py} (which the local scripts use), so the two can't drift apart.
+Appendix~\ref{app:reproducibility} gives the steps to run everything without an AWS account.
