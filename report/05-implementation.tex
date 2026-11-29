@@ -47,7 +47,7 @@ on-demand capacity (Section~\ref{sec:features}).
   \end{tikzpicture}
   \caption{Deployed architecture. Board loads and every change to the board go along the top
     row, and the middle row only records open sockets. The table's stream starts the stream
-    Lambda, which pushes each change through the WebSocket API to every open board in the room,
+    function, which pushes each change through the WebSocket API to every open board in the room,
     and a browser reloads the board over HTTPS each time its socket opens.}
   \label{fig:architecture}
 \end{figure}
@@ -114,10 +114,10 @@ window. Filter criteria~\cite{lambda-filtering} drop records whose \texttt{entit
 function doesn't even start for them. A record that keeps failing would block its shard (a
 slice of the stream that's read in order), so the mapping splits the batch to find it, retries 3
 times, then reports it to an SQS queue. We tested this on AWS by breaking the URL of the
-Management API (the endpoint the stream Lambda calls to send to a socket): the record was tried
+Management API (the endpoint the stream function calls to send to a socket): the record was tried
 4 times and then appeared in the queue.
 
-\paragraph{The broadcaster.} \texttt{broadcast.py} groups a batch by room and lists each room's
+\paragraph{The stream function.} \texttt{broadcast.py} groups a batch by room and lists each room's
 connections once. It sends with \texttt{post\_to\_connection}~\cite{apigw-connections}. Since
 disconnect events are best-effort~\cite{apigw-connect}, a connection's items can outlive its
 socket. Sending to it then fails with \texttt{GoneException}, so we delete that connection.
@@ -137,7 +137,7 @@ room check on every connect would add to the conflicts on the room item
 \texttt{connections.py} writes the \texttt{WS\#} and \texttt{CONN\#} items without a room
 condition and then reads the room again with a strongly consistent read~\cite{read-consistency}.
 If the room has closed by then, it deletes both items and refuses the connection. Otherwise any
-later close comes after our write, so the stream consumer will find the connection and tell it.
+later close comes after our write, so the stream function will find the connection and tell it.
 
 \subsection{Web Client and Deployment}
 
