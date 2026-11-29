@@ -68,7 +68,7 @@ rules themselves are the conditions in Table~\ref{tab:rules}. When one fails, th
 raises an error such as \texttt{AlreadyVotedError}, and \texttt{ERROR\_STATUS} in
 \texttt{errors.py} maps it to a status: \texttt{409} for \texttt{room\_closed},
 \texttt{already\_voted} and \texttt{not\_voted}, \texttt{403} for \texttt{not\_room\_owner}, and
-\texttt{404} for a missing room or idea. When throttling or conflicts outlast the five
+\texttt{404} for a missing room or idea. When throttling or conflicts outlast the 5
 \texttt{transact\_write} attempts, the API returns \texttt{503 busy}, which a client can
 retry. A test fails if an error class is missing from the map.
 
@@ -111,9 +111,10 @@ make any AWS call, so we test it with sample records.
 \texttt{template.yaml}) tuned for latency: batches of up to 25 records and no batching
 window. Filter criteria~\cite{lambda-filtering} drop records whose \texttt{entity\_type} is
 \texttt{CONNECTION}, \texttt{CONNECTION\_LOOKUP}, \texttt{VOTE} or \texttt{ROOM\_CODE}, so the
-function doesn't even start for them. A record that keeps failing would block its shard, so the
+function doesn't even start for them. A record that keeps failing would block its shard (a slice of the stream that's read in order), so the
 mapping splits the batch to find it, retries 3 times, then reports it to an SQS queue. We tested
-this by breaking the Management API URL on AWS: the record was tried 4 times and then appeared in
+this on AWS by breaking the URL of the Management API (the endpoint the stream Lambda calls to
+send to a socket): the record was tried 4 times and then appeared in
 the queue.
 
 \paragraph{The broadcaster.} \texttt{broadcast.py} groups a batch by room and lists each room's
@@ -125,9 +126,9 @@ After \texttt{room\_closed} or \texttt{room\_expired}, it closes every socket in
 \paragraph{The client doesn't trust the order.} Streams keep order only within one
 item~\cite{streams}, and a retried record can reach a browser twice. So the client applies
 totals, not $+1$s, and ignores ideas, comments and participants it already has. Messages sent
-while a socket is down are lost, so on every socket open the client reloads the board over HTTP
+while a socket is down are lost, so on every socket open the client reloads the board over HTTPS
 and queues messages that arrive meanwhile. A dropped socket reconnects after 1 to 30 seconds,
-doubling each time, with jitter so a whole class doesn't reconnect at once
+doubling each time, with jitter (a small random delay) so a whole class doesn't reconnect at once
 (\texttt{web/js/live.js}).
 
 \paragraph{WebSocket connects skip the check on purpose.} A whole class connects at once, so a
