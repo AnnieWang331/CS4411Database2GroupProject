@@ -154,8 +154,8 @@ call~\cite{transactions}. Table~\ref{tab:rules} lists every action.
     Join (open room) & \texttt{ConditionCheck} room & Room check \\
      & \texttt{Update} participant & none \\
     \addlinespace
-    Post idea (open room) & \texttt{ConditionCheck} room & Room check + \texttt{:exp} \\
-     & \texttt{Put} idea & \texttt{attribute\_not\_exists(PK)} \\
+    Post idea & \texttt{ConditionCheck} room & Room check + \texttt{:exp} \\
+    (open room) & \texttt{Put} idea & \texttt{attribute\_not\_exists(PK)} \\
     \addlinespace
     Vote (open room, & \texttt{ConditionCheck} room & Room check \\
     one vote per user) & \texttt{Put} vote marker & \texttt{attribute\_not\_exists(PK)} \\
@@ -166,8 +166,8 @@ call~\cite{transactions}. Table~\ref{tab:rules} lists every action.
      & \texttt{Update} idea, \texttt{ADD vote\_count :minus\_one} &
       \texttt{attribute\_exists(PK) AND vote\_count \textgreater{} :zero} \\
     \addlinespace
-    Comment (open room) & \texttt{ConditionCheck} room & Room check + \texttt{:exp} \\
-     & \texttt{Put} comment & \texttt{attribute\_not\_exists(PK)} \\
+    Comment & \texttt{ConditionCheck} room & Room check + \texttt{:exp} \\
+    (open room) & \texttt{Put} comment & \texttt{attribute\_not\_exists(PK)} \\
      & \texttt{Update} idea, \texttt{ADD comment\_count :one} & \texttt{attribute\_exists(PK)} \\
     \addlinespace
     Close room & \texttt{Update} room, \texttt{SET \#status = :closed} &
