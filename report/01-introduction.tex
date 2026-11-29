@@ -11,7 +11,8 @@ and capacity planning, which the application team has to build and maintain. Man
 NoSQL databases were created to make scaling easier. They give up joins and flexible
 queries in exchange for simple, predictable data access.
 
-Amazon DynamoDB is a fully managed, serverless NoSQL database from Amazon Web
+\medskip
+\noindent Amazon DynamoDB is a fully managed, serverless NoSQL database from Amazon Web
 Services. It stores data as key-value and document items and places them on servers
 using a hash of each item's partition key. Each partition is replicated across three
 availability zones, and DynamoDB splits partitions automatically as a table grows, so
@@ -29,7 +30,8 @@ can be slow and expensive. DynamoDB also has limits that developers need to be a
 of, such as hot partitions, transaction conflicts, TTL deletion that can lag, and
 secondary indexes that are only eventually consistent.
 
-This project studies DynamoDB in practice. Instead of only summarizing the
+\medskip
+\noindent This project studies DynamoDB in practice. Instead of only summarizing the
 documentation, we build a real application with many users, rules that must hold when
 users act at the same time, and live updates. We then measure how it behaves under load
 and compare it with an equivalent PostgreSQL design. The result is a case study of what
@@ -43,7 +45,8 @@ room with a topic and shares a join code. Students join with the code, post idea
 on ideas, and comment on them. Everyone in the room sees changes as they happen. The
 instructor can close a room, and rooms expire automatically after 24 hours by default.
 
-We chose this application because it matches what DynamoDB is built for and uses the
+\medskip
+\noindent We chose this application because it matches what DynamoDB is built for and uses the
 features we want to study, for example:
 
 \begin{itemize}
@@ -60,7 +63,7 @@ features we want to study, for example:
     changes to connected clients.
 \end{itemize}
 
-The backend is written in Python and runs on AWS Lambda and API Gateway, and the web
+\noindent The backend is written in Python and runs on AWS Lambda and API Gateway, and the web
 client is plain HTML, CSS and JavaScript. Section~5 describes the implementation in much
 more detail.
 
@@ -69,9 +72,9 @@ more detail.
 The project has six objectives:
 
 \begin{enumerate}
-  \item \textbf{Explain DynamoDB's architecture:} its data model, partitioning,
+  \item \textbf{Explain DynamoDB's architecture} including its data model, partitioning,
     replication and consistency (Section~2).
-  \item \textbf{Analyze its main features,} including the benefits and limits of each
+  \item \textbf{Analyze its main features} including the benefits and limits of each
     (Section~3).
   \item \textbf{Design a data model} around the application's access patterns
     (Section~4).
@@ -83,7 +86,7 @@ The project has six objectives:
     (Appendix~A).
 \end{enumerate}
 
-The rest of the report follows a similar order. Section~2 describes DynamoDB's
+\noindent The rest of the report follows a similar order. Section~2 describes DynamoDB's
 architecture and Section~3 covers its features. Section~4 presents our data model,
 Section~5 the implementation, and Section~6 a demonstration of the application.
 Section~7 evaluates its performance and Section~8 compares it with a relational design.
