@@ -1,35 +1,261 @@
-% not written yet. the combined research notes go here.
-
 \section{Features and Functionalities}\label{sec:features}
 
 \subsection{Primary Keys and Secondary Indexes}
 
-\textit{To be written.}
+\par\noindent
+\begin{minipage}{\linewidth}
+\paragraph{Primary keys.}
+A \emph{simple primary key} consists of a partition key alone. A direct lookup
+requires just one value, and each partition key value identifies one item.
+A \emph{composite primary key} combines a partition key and a sort key. A direct
+lookup requires both values, but several items can share a partition key and be
+queried together in sort-key order~\cite{elhemali2022,key-conditions}.
+
+\par\medskip
+\begingroup
+  \makeatletter
+  \def\@captype{table}
+  \makeatother
+  \centering
+  \footnotesize
+  \caption{Examples of items sharing a partition key in \texttt{BrainstormBoard}.}
+  \label{tab:features-key-examples}
+  \begin{tabularx}{\linewidth}{
+    @{}ll>{\raggedright\arraybackslash}X
+    >{\raggedright\arraybackslash}p{0.22\linewidth}@{}
+  }
+    \toprule
+    Item & Partition key (\texttt{PK}) & Sort key (\texttt{SK}) & Example fields \\
+    \midrule
+    Room &
+      \texttt{ROOM\#\textless room\_id\textgreater} &
+      \texttt{META} &
+      \texttt{topic}, \texttt{status} \\
+    Idea &
+      \texttt{ROOM\#\textless room\_id\textgreater} &
+      \texttt{IDEA\#}\allowbreak%
+      \texttt{\textless created\_at\textgreater\#}\allowbreak%
+      \texttt{\textless idea\_id\textgreater} &
+      \texttt{body}, \texttt{vote\_count} \\
+    Comment &
+      \texttt{ROOM\#\textless room\_id\textgreater} &
+      \texttt{COMMENT\#}\allowbreak%
+      \texttt{\textless idea\_id\textgreater\#}\allowbreak%
+      \texttt{\textless created\_at\textgreater\#}\allowbreak%
+      \texttt{\textless comment\_id\textgreater} &
+      \texttt{body}, \texttt{author\_name} \\
+    \bottomrule
+  \end{tabularx}
+  \par
+\endgroup
+\medskip
+
+Table~\ref{tab:features-key-examples} shows how a room, its ideas, and its
+comments share the same partition key (\texttt{PK}). Each item has a distinct
+sort key (\texttt{SK}), so the two keys together uniquely identify it. The
+\emph{Example fields} column shows that items in the same table can store
+different attributes. For example, a room stores a \texttt{topic}, while an
+idea stores a \texttt{vote\_count}.
+\end{minipage}
+\par
+
+\paragraph{Global secondary indexes.}
+A \emph{global secondary index} (GSI) provides a precomputed access path with
+its own key schema. The board's \texttt{GSI1} groups room items by instructor,
+so the application can list an instructor's rooms even though the base table
+keys those rooms by room ID.DynamoDB copies selected attributes from the base table into the index.
+This selection is called the \emph{index projection}. For example, if
+\texttt{GSI1} includes the room's \texttt{topic} in its projection, the
+instructor's room list can display the topic directly from the index query
+without a separate read from the base table. A GSI can be added to
+an existing table, but it adds storage and write work. Additionally, updates propagate
+asynchronously, so a recently created room can briefly be missing from the
+instructor's list~\cite{gsi}.
+
+\paragraph{Local secondary indexes.}
+A \emph{local secondary index} (LSI) keeps the base table's partition key and
+provides a different sort key. This gives the application another way to order
+or narrow the same group of items, with the option of strongly consistent
+reads~\cite{working-with-dynamo,read-consistency}. An LSI must be defined at
+table creation. It also imposes a 10~GB limit per partition key value, counting
+the base-table items and their entries across all LSIs~\cite{working-with-dynamo}.
 
 \subsection{Query versus Scan}
 
-\textit{To be written.}
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+  \begingroup
+    \makeatletter
+    \def\@captype{table}
+    \makeatother
+    \centering
+    \footnotesize
+    \caption{How \texttt{Query} and \texttt{Scan} select items from a table or index.}
+    \label{tab:features-query-scan}
+    \begin{tabularx}{\linewidth}{
+      @{}l>{\raggedright\arraybackslash}X
+      >{\raggedright\arraybackslash}X@{}
+    }
+      \toprule
+      Operation & What DynamoDB reads & When it fits \\
+      \midrule
+      \texttt{Query} &
+        Items matching a partition key value and any specified sort-key condition &
+        Retrieving a known group or a range within it \\
+      \texttt{Scan} &
+        Items across the target table or index &
+        Inspecting data across partition keys without a suitable index \\
+      \bottomrule
+    \end{tabularx}
+    \par
+  \endgroup
+  \medskip
+
+  Table~\ref{tab:features-query-scan} shows how each operation selects items.
+  A \texttt{Query} uses an exact partition key value to select a group of
+  items and can use a sort-key condition to narrow the read to a range or
+  prefix within that group. A \texttt{Scan} can read across partition keys.
+  By default, a sequential scan reads one page at a time. A parallel scan
+  divides the target into segments that several workers read concurrently,
+  which can finish sooner while also consuming read capacity faster. In
+  either mode, a full scan examines every item in the target. Both operations
+  can then apply a filter to the items they read~\cite{key-conditions,scan}.
+\end{minipage}
+\par\medskip
+
+\paragraph{Filtering and pagination.}
+A \emph{filter expression} is a condition that an item must satisfy to appear
+in the results. DynamoDB evaluates it after reading the item, so a filter
+can reduce the number of items returned while leaving the read capacity
+consumed unchanged. There is a  1~MB limit per request that applies before filtering.
+A page with zero matches can therefore still include a
+\texttt{LastEvaluatedKey}, which the application uses to request the next
+page~\cite{key-conditions,pagination,scan}.
 
 \subsection{Data Storage and the Absence of a Query Optimizer}
 
-\textit{To be written.}
+\paragraph{Data storage.}
+DynamoDB stores data as items composed of named attributes. Each item can
+be up to 400~KB, including the size of its attribute names and
+values~\cite{dynamodb-constraints}. DynamoDB distributes items across physical
+partitions and hashes the partition key to locate the relevant data. For a
+table with a composite primary key, items sharing a partition key can be
+retrieved in sort-key order~\cite{dynamodb-partitions}. Within a storage
+node, each storage replica uses a B-tree to store its key-value
+data~\cite{elhemali2022}.
+
+\paragraph{Query optimization.}
+DynamoDB's native API has no relational-style query optimizer that
+automatically chooses an index. The application explicitly selects the table
+or secondary index to query~\cite{dynamodb-index-comparison}. Developers
+therefore start with the application's \emph{access patterns}: they identify
+which items each request needs and in what order, then design the keys to
+support those reads~\cite{nosql-design}. A global secondary index provides
+a precomputed access path for a different lookup, and its projection
+determines which attributes the query can return directly from the
+index~\cite{gsi}.
 
 \subsection{Conditional Writes, Atomic Counters and Transactions}
 
-\textit{To be written.}
+\paragraph{Conditional writes.}
+A conditional write succeeds only if the item satisfies a specified
+condition. DynamoDB checks the condition as part of the write. For example,
+\texttt{attribute\_not\_exists(PK)} lets an application create an item only
+if its primary key is unused~\cite{condition-expressions}.
+
+\paragraph{Atomic counters.}
+An atomic counter increments or decrements a numeric attribute in a single
+\texttt{UpdateItem} operation. DynamoDB applies each increment to the stored
+value, so concurrent updates do not overwrite one another's increments.
+Each successful call applies the change again, so retrying an update that
+already succeeded can count it twice~\cite{update-expressions}.
+
+\paragraph{Transactions.}
+\texttt{TransactWriteItems} groups writes and condition checks into one
+atomic operation. If any condition fails, none of the writes take effect.
+This lets an application update related items together, with additional
+capacity costs compared with standalone writes~\cite{transactions,transactwriteitems}.
 
 \subsection{Time to Live}
 
-\textit{To be written.}
+Time to Live (TTL) lets DynamoDB automatically delete items that are no
+longer needed. Once TTL is enabled on a table, the application can give
+each item an expiration time. For example, an item can be set to expire
+24 hours after it is created. DynamoDB stores this time as a number in
+Unix seconds \cite{ttl}.
+
+\noindent TTL handles cleanup automatically without using the table's 
+write capacity. Deletion usually happens within a few days of expiration. 
+Before deletion occurs, expired items may still appear in reads, so 
+applications that need to have them hidden immediately must check the 
+expiration time themselves \cite{ttl}.
 
 \subsection{DynamoDB Streams}
 
-\textit{To be written.}
+DynamoDB Streams are used to record changes made to items in a table. Once 
+a stream is enabled, DynamoDB will add a record whenever an item is created, 
+updated, or deleted. Each record also includes the item's primary key used 
+for identification. Additionally, the stream can be configured to include the 
+item's value before or after the change, or both \cite{streams}. Applications then read these 
+records and respond to changes as they happen. For example, for a notification 
+system, a new item can trigger an AWS Lambda function that sends a notification. 
+DynamoDB will keep these stream records for up to 24 hours so applications must 
+read them before they expire \cite{streams}.
+
 
 \subsection{Capacity Modes}
 
-\textit{To be written.}
+DynamoDB gives us two capacity modes that determine how a table gets read 
+and write capacity and the price you pay.
+
+\vspace{\baselineskip}
+
+\noindent\textbf{On-demand mode.} In On-Demand mode, DynamoDB will adjust the capacity automatically, 
+and you will pay for the reads and writes that you actually use. This makes on-demand a 
+good fit for unpredictable traffic loads because you do not need to estimate read and write 
+capacity in advance. Within throughput limits, a table can immediately handle up to double 
+its previous traffic peak. If traffic exceeds that level within 30 minutes of reaching the 
+previous traffic peak, DynamoDB may throttle requests.\cite{on-demand}.
+
+\vspace{\baselineskip}
+
+\noindent\textbf{Provisioned mode.}  In provisioned mode, you will set your read and write capacity 
+based on the traffic levels you expect. This makes capacity costs easier to predict for 
+predictable traffic loads; however, you still pay for the total provisioned capacity even 
+if some of it goes unused. Optional auto scaling allows you to adjust capacity between a 
+minimum and a maximum that the developer chooses to keep usage near a target percentage of 
+the allocated capacity. Provisioned capacity is measured in read capacity units (RCUs) and 
+write capacity units (WCUs). \cite{provisioned}.
 
 \subsection{Security: Access Control and Encryption}
 
-\textit{To be written.}
+\vspace{\baselineskip}
+
+\textbf{Access Control.} DynamoDB uses AWS Identity and Access Management 
+(IAM) to control who has access to its resources. AWS uses the credentials 
+that are signed on a request to identify the caller, such as a user or a role. 
+IAM has policies laid out that specify which actions the caller can perform, 
+what resources the actions can apply to, and any conditions that the user must 
+meet to perform the request. Using IAM gives the developer the ability to give 
+each service only the permission that it needs. For example, a service can have 
+permissions to read a table without permissions to delete items \cite{devguide-intro, dynamodb-iam}. 
+
+\vspace{\baselineskip}
+
+\noindent\textbf{Encryption at rest.} DynamoDB automatically encrypts data saved
+on persistent storage using AES-256. This protects table data, secondary
+indexes, stream records, and backups. Data encryption keys encrypt the
+stored data, a table key protects those keys, and an AWS Key Management
+Service (KMS) key protects the table key. DynamoDB uses an AWS-owned
+KMS key by default. You can also choose an AWS-managed or
+customer-managed key \cite{encryption-at-rest}.
+
+\vspace{\baselineskip}
+
+\noindent Encryption makes a copy of the underlying stored data unreadable
+without the keys needed to decrypt it. DynamoDB decrypts data
+automatically for authorized reads, so someone with stolen credentials
+that grant read access can still retrieve readable data
+\cite{devguide-intro}.
+
+\newpage
