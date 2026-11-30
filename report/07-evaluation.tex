@@ -1,35 +1,334 @@
-% not written yet.
+% every number here comes from benchmarks/results/ (runs 20261126T024200Z on-demand,
+% 20261126T024530Z provisioned, 20261126T024546Z live). docs/benchmark.md explains them.
+% the charts are copies of benchmarks/charts/ (ci only mounts report/), made by
+% scripts/bench_charts.py.
 
 \section{Evaluation}\label{sec:evaluation}
 
 \subsection{Methodology}
 
-\textit{To be written.}
+\paragraph{Setup.} We ran \texttt{scripts/benchmark.py} against real DynamoDB in
+\texttt{ca-central-1}. DynamoDB Local has no partitions, no throttling and, in our runs, no
+transaction conflicts, so its numbers say nothing about load. Each run made a new table with the
+app's schema (on-demand, billed per request with no capacity to set, unless stated) and deleted
+it after. The benchmark calls the app's own data-layer functions (\texttt{rooms.py},
+\texttt{ideas.py}) with boto3 (AWS's Python library), so it measures what DynamoDB does with our
+requests and leaves out API Gateway and Lambda (a whole post through them took about 125~ms,
+Section~\ref{sec:eval-live}). The client was one laptop with 12 CPUs, where a
+single \texttt{Query} took about 37~ms round trip. The runs are \texttt{20261126T024200Z}
+(on-demand), \texttt{20261126T024530Z} (provisioned) and \texttt{20261126T024546Z} (live updates).
+Appendix~\ref{app:reproducibility} gives the commands to rerun them and make the charts.
 
-\subsection{One Room versus Ten Rooms}
+\paragraph{Load model.} Each simulated student is a thread with its own client, and a class goes
+through 5 phases: join (look up the code, join, load the board), post 2 ideas, vote for 5 random
+ideas, comment on 1 idea, then reload the board. In each phase every student starts at the same
+moment, like when the instructor says ``go'', and there's no think time (pauses between a student's actions). So this is a stress
+test, not an average class, which would spread the same actions over minutes. We ran 30, 100
+and 300 students (random seed 4411) through the scenarios in Table~\ref{tab:scenarios}.
 
-\textit{To be written.}
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{Benchmark scenarios. Each ran with 30, 100 and 300 students.}
+  \label{tab:scenarios}
+  \begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    Scenario & What changes \\
+    \midrule
+    \texttt{hot-room} & The whole class in one room, so one partition key \\
+    \texttt{many-rooms} & The same students and actions spread over 10 rooms \\
+    \texttt{no-room-check} & \texttt{hot-room}, but votes don't check the room in their
+      transaction (benchmark only) \\
+    \texttt{hot-idea} & Everyone votes for the same idea at the same moment \\
+    \texttt{query-vs-scan} & Load one board with a \texttt{Query} and with a \texttt{Scan} of a
+      table holding 100 extra rooms \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
 
-\subsection{Transaction Conflicts and the Room Check}
+\paragraph{What we record.} For every operation we record its latency, whether it succeeded, the
+transaction conflicts and throttles it hit, and the capacity it used (every request asks for
+\texttt{ReturnConsumedCapacity}). Retries are part of the latency, since that's what a student
+waits for: \texttt{transact\_write} tries a transaction up to 5 times with backoff when it's
+cancelled by a conflict or by throttling, and botocore (the layer under boto3) retries throttled
+reads. Afterwards the script fetches what DynamoDB counted on
+its side for the same table and time window from CloudWatch (AWS's metrics service).
 
-\textit{To be written.}
+\paragraph{Measuring DynamoDB, not the laptop.} Our first AWS run had every student as a thread
+in one Python process. Throughput was stuck at 90--150 operations a second for every class size
+and the process used a whole core, so Python was the bottleneck, not DynamoDB
+(Section~\ref{sec:challenges}). The benchmark now splits the students over one process per CPU
+and records the busiest process's CPU use in each phase. It never went above 0.73 of a core, and
+0.36 in the vote phases.
 
-\subsection{Throttling and the Hot Partition}
+\paragraph{No lost updates.} After every scenario, the script checks that each idea's
+\texttt{vote\_count} equals its number of vote items and the number of votes that succeeded,
+and the same for comments. It held in every scenario, so the atomic counters stayed correct
+under all the contention below.
 
-\textit{To be written.}
+\subsection{One Room versus 10 Rooms}\label{sec:eval-rooms}
 
-\subsection{On-Demand versus Provisioned Capacity}
+A room is one partition key (Section~\ref{sec:dm-layout}), so a whole class writes to one place.
+Table~\ref{tab:rooms} compares one room with the same class spread over 10 rooms.
 
-\textit{To be written.}
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{Vote phase, one room against 10 rooms (on-demand). Latency counts only votes that
+    succeeded, retries included.}
+  \label{tab:rooms}
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    & 30 students & 100 students & 300 students \\
+    \midrule
+    One room, votes/s & 79 & 69 & 66 \\
+    One room, median / 95th pct (ms) & 91 / 703 & 209 / 3,871 & 204 / 13,658 \\
+    One room, failed votes & 5 of 150 & 27 of 500 & 57 of 1,500 \\
+    \addlinespace
+    10 rooms, votes/s & 198 & 348 & 272 \\
+    10 rooms, median / 95th pct (ms) & 78 / 240 & 81 / 363 & 299 / 1,861 \\
+    10 rooms, failed votes & 0 & 0 & 3 of 1,500 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
 
-\subsection{Live-Update Latency}
+\paragraph{One room hits a ceiling.} In one room, throughput stayed at 65--80 votes a second
+however big the class was. More students only made a longer queue of retries, so the median
+stayed near 200~ms while the 95th percentile went from under a second to almost 14 seconds
+(Figure~\ref{fig:vote-latency}). At 300 students, 63\% of votes had to be retried and 4\% failed
+after all 5 attempts. The same class in 10 rooms voted 2.5--5 times faster.
 
-\textit{To be written.}
+\paragraph{Conflicts, not just capacity.} AWS documents a limit of 1,000 write capacity units
+(WCU, 1 unit writes 1 item up to 1~KB) per partition per second~\cite{bp-partition-key}. The
+successful votes in the hot room used about 430--515 capacity units a second (about 395--475 of
+them write units), under half of that. Since cancelled attempts also use capacity and our numbers
+don't include them (Section~\ref{sec:eval-threats}), we can't rule capacity out. What the next
+section shows is that most of the wait came from votes cancelling each other.
 
-\subsection{Query versus Scan}
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.85\linewidth]{vote-latency}
+  \caption{Vote latency by class size: one room, 10 rooms, and one room without the room check
+    (Section~\ref{sec:eval-conflicts}).}
+  \label{fig:vote-latency}
+\end{figure}
 
-\textit{To be written.}
+\subsection{Transaction Conflicts and the Room Check}\label{sec:eval-conflicts}
 
-\subsection{Threats to Validity}
+\paragraph{Why they conflict.} Every post, vote and comment is a transaction with a
+\texttt{ConditionCheck} on the room's \texttt{META} item (Table~\ref{tab:rules}). DynamoDB
+cancels a transaction when another one is working on any of the same items at the same
+time~\cite{transactions}, and the \texttt{no-room-check} scenario below shows that a condition
+check counts even though it doesn't write. So in one room, every
+write conflicts with every other write happening at that moment.
 
-\textit{To be written.}
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{Transaction conflicts in the vote phase (on-demand).}
+  \label{tab:conflicts}
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    Vote conflicts & 30 students & 100 students & 300 students \\
+    \midrule
+    One room & 159 & 618 & 1,688 \\
+    One room, no room check & 8 & 18 & 16 \\
+    Everyone votes for one idea & 72 & 475 & 1,235 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Without the room check.} The \texttt{no-room-check} scenario takes the check out of
+the vote transaction, so a vote only touches its own vote item and the idea's counter. Conflicts
+almost disappeared (Table~\ref{tab:conflicts}, Figure~\ref{fig:conflicts}) and no vote failed.
+At 300 students it did 187 votes a second instead of 66, and the 95th percentile halved (6,859~ms
+instead of 13,658). A vote also got cheaper, 4 write units instead of 6 (plus a 0.5-unit read of the room in
+both), since a transaction pays
+twice for every item it touches~\cite{transactions} and the room is one item fewer. What's left
+of the wait is throttling: that scenario still had 2,558 throttled requests at 300 students.
+
+\paragraph{We kept the check.} Without it, the API would accept votes after the room closes and
+the closed board would change. The web client already hides voting in a closed room, so only
+someone calling the API directly could do that, but a closed board should stay exactly as the
+class left it. The conflicts only get this bad when a whole class votes in the same second, and
+if a deployment did hit them, dropping the check from votes is a small change whose effect this
+scenario already shows.
+
+\paragraph{One hot idea.} In \texttt{hot-idea} everyone updates the same counter, so the counter
+item is the hot spot and the room check doesn't matter. At 300 students, 14 of 300 votes failed
+and the rest took up to 7.5 seconds. The usual fix is write sharding (several counter items per
+idea, summed on read)~\cite{write-sharding}, which isn't worth it for 300 people pressing the same
+button in the same second.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.75\linewidth]{conflicts}
+  \caption{Transaction conflicts per vote. Without the room check the bar is almost zero
+    (0.01--0.05).}
+  \label{fig:conflicts}
+\end{figure}
+
+\subsection{Throttling and the Hot Partition}\label{sec:eval-throttling}
+
+\paragraph{What we saw.} From 100 students up, the single room was also throttled (DynamoDB
+rejected requests over its rate limit, and we retried them): 1,003 throttled requests in
+the 100-student vote phase and 4,538 at 300. CloudWatch counted 46,083 write throttle events over
+the whole run. Ten rooms were only throttled at 300 students (1,134).
+
+\paragraph{Why on-demand throttles.} On-demand doesn't mean unlimited. Every partition keeps its
+limit~\cite{bp-partition-key}, and on-demand only scales right away up to double the table's
+previous peak, while a new table starts from a default~\cite{on-demand}. Our table was new at
+the start of the run and each phase arrived in one burst, which is close to the worst case.
+Adaptive capacity lets a busy partition borrow more of the table's capacity, and if traffic
+stays uneven DynamoDB can move the busiest items onto their own
+partitions~\cite{burst-adaptive, elhemali2022}. That helps us little: our hottest items are
+single items (the room's \texttt{META}, or one idea's counter in \texttt{hot-idea}), and one item
+can't be split (it gets at most one partition's limit~\cite{burst-adaptive}). Our phases also lasted seconds, while splitting reacts to traffic that keeps going.
+DynamoDB doesn't show partition counts or splits, so we can't say exactly which limit we hit.
+
+\paragraph{DynamoDB stayed fast.} The slowest successful \texttt{TransactWriteItems} that
+CloudWatch saw on the server side all run took 70~ms. The seconds students waited were retries
+and backoff on the client, not slow requests.
+
+\subsection{On-Demand versus Provisioned Capacity}\label{sec:eval-capacity}
+
+We ran \texttt{hot-room} again on a provisioned table with 20~WCU and 20 read units (5 each for
+GSI1), the size \texttt{create\_table.py -{}-provisioned} uses because it fits AWS's always-free
+tier (Table~\ref{tab:capacity}, Figure~\ref{fig:capacity}).
+
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{Vote phase in one room, on-demand against provisioned (20~WCU).}
+  \label{tab:capacity}
+  \begin{tabular}{@{}lrrrr@{}}
+    \toprule
+    & \multicolumn{2}{c}{30 students} & \multicolumn{2}{c}{100 students} \\
+    \cmidrule(lr){2-3}\cmidrule(l){4-5}
+    & On-demand & Provisioned & On-demand & Provisioned \\
+    \midrule
+    Votes/s & 79 & 83 & 69 & 3.5 \\
+    Median / 95th pct (ms) & 91 / 703 & 142 / 672 & 209 / 3,871 & 209 / 26,087 \\
+    Failed votes & 5 of 150 & 1 of 150 & 27 of 500 & 83 of 500 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{30 students: no difference.} The provisioned table did as well as on-demand, even
+though the class used far more than 20~WCU a second. DynamoDB keeps unused provisioned capacity
+(up to 5 minutes' worth) as burst capacity~\cite{burst-adaptive}. Our table was only seconds old,
+so it hadn't saved much, but the 30-student class (about 1,800 units over all its phases) still
+went through. We can't see how much burst DynamoDB actually allowed.
+
+\paragraph{100 students: the burst runs out.} During the vote phase the table dropped to its 20
+units: 3.5 votes a second (about 6.5~WCU each), and the phase took 2 minutes instead of 7
+seconds. 83 votes and 17 comments failed after every retry, 1 vote in 100 waited over a minute,
+and CloudWatch counted 3,082 write throttle events over the provisioned run.
+
+\paragraph{Our choice.} Provisioned capacity is free at this size and fine for a real class that
+spreads its actions over minutes, but it can't absorb a burst bigger than what it saved.
+On-demand handled the same burst at 20 times the rate and charged per request: the whole
+on-demand run used about 139,000 WCU (CloudWatch), which costs well under a dollar. That's why the deployed table
+is on-demand.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.85\linewidth]{capacity-modes}
+  \caption{One room on an on-demand table and on a provisioned table with 20~WCU. Point labels
+    are rounded, so 3.5 votes/s shows as 4.}
+  \label{fig:capacity}
+\end{figure}
+
+\subsection{Live-Update Latency}\label{sec:eval-live}
+
+\paragraph{Method.} \texttt{benchmark.py live} sends 50 posts and 50 votes, one at a time, through
+the deployed stack (Figure~\ref{fig:architecture}) and times each from the HTTP request to the
+matching message on a WebSocket subscribed to the room.
+
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{Live-update latency on AWS, 50 posts and 50 votes.}
+  \label{tab:live}
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    & HTTP write & Message after the response & Total \\
+    & (median, ms) & (median / 95th pct, ms) & (median, ms) \\
+    \midrule
+    Post an idea & 125 & 379 / 399 & 502 \\
+    Vote & 123 & 126 / 152 & 250 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Results.} All 100 messages arrived. A vote reached a socket subscribed to the room in about a
+quarter of a second and an idea in about half a second (Table~\ref{tab:live},
+Figure~\ref{fig:live}). We don't know why votes arrive about 250~ms sooner than posts. Each vote
+was sent right after its post's message arrived, so our guess is that Lambda polls the stream
+again right away after finding records and waits longer after finding none, but we didn't check
+that.
+
+\paragraph{Locally.} We only measured this on AWS. The local stack polls the stream every
+0.2~seconds, so we'd expect local updates up to about 200~ms after the response, but that's an
+estimate from the poll interval, not a measurement.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.8\linewidth]{live-latency}
+  \caption{Time from the HTTP response to the WebSocket message (cumulative share of the 50
+    updates of each kind).}
+  \label{fig:live}
+\end{figure}
+
+\subsection{Query versus Scan}\label{sec:eval-scan}
+
+At the end of the run we loaded one board (30 ideas) 20 times with a \texttt{Query} on its
+partition and 20 times with a \texttt{Scan} filtered to the room. By then the table held 15,273
+items: 100 rooms of 30 ideas added for this test plus every earlier scenario's rooms.
+
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{Loading one 30-idea board from a 15,273-item table, 20 times each.}
+  \label{tab:scan}
+  \begin{tabular}{@{}lrr@{}}
+    \toprule
+    & Median latency (ms) & Read units per load \\
+    \midrule
+    \texttt{Query} on the room's partition & 37 & 1.5 \\
+    \texttt{Scan} of the table, filtered to the room & 282 & 567 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+A \texttt{Scan} reads every item and filters afterwards, and you pay for everything it
+read~\cite{scan}. It cost 378 times the read units and took 7--8 times as long
+(Table~\ref{tab:scan}, Figure~\ref{fig:scan}). A \texttt{Query}'s cost grows only with the room,
+while a \texttt{Scan}'s grows with the whole table, which is why the app never scans.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.85\linewidth]{query-vs-scan}
+  \caption{Loading one board with a \texttt{Query} and with a \texttt{Scan}.}
+  \label{fig:scan}
+\end{figure}
+
+\subsection{Threats to Validity}\label{sec:eval-threats}
+
+\paragraph{Shared table, fixed order.} Every scenario in a run shared one table and ran in a
+fixed order: all scenarios with 30 students, then 100, then 300, with \texttt{hot-room} first
+each time. Only the first phase hit a table that hadn't seen traffic, and since on-demand adapts
+to past traffic~\cite{on-demand}, later scenarios may have had more room than earlier ones. We
+didn't rerun them in another order or on separate tables.
+
+\paragraph{Tails are optimistic.} Latency only counts operations that succeeded. A vote that
+failed after 5 attempts usually waited longest, so where there were failures (mostly one room
+at 100 and 300 students) the real tail is worse than shown. Our capacity numbers also only count
+successful requests: a cancelled transaction still uses capacity~\cite{transactions}, but its
+error doesn't say how much. CloudWatch's total includes them.
+
+\paragraph{One sample.} Each number comes from a single run, from one client machine in one
+region, with no think time. A real class spreads its actions over minutes, so these are upper
+bounds on contention, not predictions. The live run started a second before the provisioned
+run, from the same laptop but on its own table; the provisioned vote phase used 0.01 of a core
+on the client, so we don't think they affected each other. Local live-update latency was estimated, not measured.

@@ -105,7 +105,7 @@ Our first AWS run had all students as threads in one Python process. Throughput 
 (the GIL), not DynamoDB, was the bottleneck and the latencies were mostly time spent waiting in
 the client. The benchmark now splits the students over one process per CPU, and each phase
 records the busiest process's CPU use (`client_cpu_max` in `-phases.csv`). In the run below it
-never went above 0.38 of a core.
+never went above 0.73 of a core, and 0.36 in the vote phases.
 
 ## 2. One room vs ten rooms
 
@@ -175,7 +175,7 @@ vote phase and 4,538 at 300, on an on-demand table. CloudWatch counted 46,083 wr
 events over the whole run. Ten rooms only got throttled at 300 students (1,134).
 
 On-demand doesn't mean unlimited. Every partition still has its limit [2], and on-demand only
-scales right away up to what the table has handled before; a brand-new table starts from a
+scales right away up to double the table's previous peak; a brand-new table starts from a
 default [4]. The table was brand new at the start of the run and each phase arrived in one
 burst, so this is close to the worst case. The later class sizes ran on the same table after
 the earlier ones (section 1, "Order"), so by 300 students it had seen some traffic already. We
