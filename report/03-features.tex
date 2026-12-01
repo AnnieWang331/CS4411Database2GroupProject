@@ -165,7 +165,7 @@ if its primary key is unused~\cite{condition-expressions}.
 
 \paragraph{Atomic counters.}
 An atomic counter increments or decrements a numeric attribute in a single
-\texttt{UpdateItem} operation. DynamoDB applies each increment to the stored
+\linebreak[4]\texttt{UpdateItem} operation. DynamoDB applies each increment to the stored
 value, so concurrent updates do not overwrite one another's increments.
 Each successful call applies the change again, so retrying an update that
 already succeeded can count it twice~\cite{update-expressions}.
