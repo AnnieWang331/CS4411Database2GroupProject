@@ -13,22 +13,29 @@ queries in exchange for simple, predictable data access.
 
 \medskip
 \noindent Amazon DynamoDB is a fully managed, serverless NoSQL database from Amazon Web
-Services. It stores data as key-value and document items and places them on servers
-using a hash of each item's partition key. Each partition is replicated across three
-availability zones, and DynamoDB splits partitions automatically as a table grows, so
-the user does not need to manage servers or capacity~\cite{elhemali2022}. Since every
-request goes straight to the partition that holds its key, an application designed
-around known access patterns gets consistent, single-digit millisecond performance at
-any scale~\cite{elhemali2022}.
+Services, launched in 2012~\cite{devguide-intro, elhemali2022}. It stores data as
+key-value and document items and places them on servers using a hash of each item's
+partition key. Each partition is replicated across three availability zones (isolated
+locations within an AWS region), and DynamoDB splits partitions automatically as a
+table grows, so the user does not manage servers, and with on-demand capacity does not
+need to plan capacity either~\cite{elhemali2022}. Since every request goes straight to
+the partition that holds its key, DynamoDB is designed to give an application built
+around known access patterns consistent, single-digit millisecond latency at any
+scale~\cite{elhemali2022}.
 
 \subsection{Problem and Significance}
 
-DynamoDB's scalability comes with trade-offs. It has no joins, no query optimizer, and
-no unique constraints or foreign keys (Section~3), so a table has to be shaped around
-the questions the application will ask~\cite{nosql-design}. A design that ignores this
-can be slow and expensive. DynamoDB also has limits that developers need to be aware
-of, such as hot partitions, transaction conflicts, TTL deletion that can lag, and
-secondary indexes that are only eventually consistent.
+DynamoDB matters because it is designed to give predictable, single-digit millisecond
+latency for known access patterns at any table size, with replication and partition
+splitting handled by AWS~\cite{elhemali2022}. In return it gives up the relational
+model's flexibility, and this project measures that trade. It has no joins, no query
+optimizer, and no unique constraints or foreign keys (Section~3), so a table has to be
+shaped around the questions the application will ask~\cite{nosql-design}. A design that
+ignores this can be slow and expensive. DynamoDB also has limits that developers need to
+be aware of, such as hot partitions (one partition getting most of the
+traffic)~\cite{elhemali2022}, transaction conflicts~\cite{transactions}, delays in Time
+to Live (TTL, automatic deletion of expired items)~\cite{ttl}, and secondary indexes
+that are eventually consistent~\cite{gsi}.
 
 \medskip
 \noindent This project studies DynamoDB in practice. Instead of only summarizing the
@@ -41,9 +48,12 @@ collaborative, real-time application.
 \subsection{Case Study: A Classroom Brainstorm Board}
 
 Our application is a real-time brainstorm board for classrooms. An instructor creates a
-room with a topic and shares a join code. Students join with the code, post ideas, vote
-on ideas, and comment on them. Everyone in the room sees changes as they happen. The
-instructor can close a room, and rooms expire automatically after 24 hours by default.
+room with a topic and shares a six-character join code. Students join with the code,
+post ideas, vote on ideas, and comment on them. Everyone in the room sees changes as
+they happen in real time. The instructor can close a room, and rooms expire automatically after 24
+hours by default. Classroom traffic is bursty: when the instructor says 'vote now',
+the whole class writes to one room at the same moment, which matters for the
+hot-partition problem we measure in Section~7.
 
 \medskip
 \noindent We chose this application because it matches what DynamoDB is built for and uses the
@@ -53,14 +63,16 @@ features we want to study, for example:
   \item \textbf{Known access patterns} -- every operation, such as creating a room,
     posting an idea or loading the board, is simple and known in advance. We list 21 of
     them in Section~4.
-  \item \textbf{Many small, independent rooms} -- rooms never need to be joined together,
-    so everything in a room can be stored under one partition key.
+  \item \textbf{Many small, independent rooms} -- rooms never need to be joined
+    together, so almost everything for a room can be stored under one partition key.
   \item \textbf{Rules that must hold under concurrency} -- a student can vote only once
     per idea, and a closed room must reject new activity. We enforce these with
-    conditional writes, atomic counters and transactions.
-  \item \textbf{Automatic cleanup and live updates} -- TTL deletes expired rooms without a
-    cleanup job, and DynamoDB Streams, AWS Lambda and API Gateway WebSockets push
-    changes to connected clients.
+    condition expressions inside transactions, and atomic counters keep vote counts
+    right when many students vote at once.
+  \item \textbf{Automatic cleanup and live updates} -- TTL deletes expired rooms without
+    a cleanup job, and DynamoDB Streams (a feed of every change to the table), AWS
+    Lambda (code that runs only when triggered) and API Gateway WebSockets (open
+    connections to browsers) push changes to the connected clients.
 \end{itemize}
 
 \noindent The backend is written in Python and runs on AWS Lambda and API Gateway, and the web
@@ -72,16 +84,17 @@ more detail.
 The project has six objectives:
 
 \begin{enumerate}
-  \item \textbf{Explain DynamoDB's architecture} including its data model, partitioning,
-    replication and consistency (Section~2).
+  \item \textbf{Explain DynamoDB's architecture} including its data model,
+    partitioning, replication and consistency (Section~2).
   \item \textbf{Analyze its main features} including the benefits and limits of each
     (Section~3).
   \item \textbf{Design a data model} around the application's access patterns
     (Section~4).
   \item \textbf{Build and demonstrate a working application} in which each DynamoDB
     feature solves a real requirement (Sections~5 and~6).
-  \item \textbf{Evaluate DynamoDB under simulated classroom load and compare it with an
-    equivalent PostgreSQL design} (Sections~7 and~8).
+  \item \textbf{Evaluate DynamoDB under simulated classroom load,} examine the
+    hot-partition risk of one busy room, and compare it with an equivalent PostgreSQL
+    design (Sections~7 and~8).
   \item \textbf{Make the work reproducible} by providing all code, data and setup steps
     (Appendix~A).
 \end{enumerate}
