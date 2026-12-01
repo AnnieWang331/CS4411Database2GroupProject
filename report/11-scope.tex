@@ -1,5 +1,61 @@
-% not written yet.
-
 \section{Scope and Limitations}\label{sec:scope}
 
-\textit{To be written.}
+\subsection*{Scope}
+
+BrainstormBoard implements the core classroom workflow that was outlined in our proposal. An instructor can open a room for a topic, share a join code, and watch the board update as students add their ideas and contributions. The final application includes all five core features and one of the three optional features, commenting.
+\vspace{\baselineskip}
+
+\begin{table}[htbp]
+    \centering
+    \caption{Proposed features implemented in BrainstormBoard.}
+    \label{tab:implemented-scope}
+    \small
+    \begin{tabularx}{\linewidth}{@{}p{0.25\linewidth}X@{}}
+        \toprule
+        \textbf{Implemented feature} & \textbf{What it does in BrainstormBoard} \\
+        \midrule
+        Room creation &
+        Instructors create a room for a discussion topic and receive a unique
+        code to share with students. \\
+        \addlinespace[4pt]
+
+        Joining with a room code &
+        Students enter the code to join the room and access the shared board. \\
+        \addlinespace[4pt]
+
+        Idea submission &
+        Students post ideas in response to the discussion topic. Each submission
+        appears as a separate entry on the board. \\
+        \addlinespace[4pt]
+
+        Voting &
+        Students can vote on individual ideas and withdraw their votes.
+        The board displays the updated vote totals. \\
+        \addlinespace[4pt]
+
+        Live updates &
+        New ideas, votes, and comments appear on connected students' boards
+        without requiring a page refresh. \\
+        \addlinespace[4pt]
+
+        Commenting &
+        Students can respond to individual ideas, so each discussion stays
+        connected to the suggestion it concerns. \\
+        \addlinespace[4pt]
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\vspace{\baselineskip}
+Our proposal also listed \textbf{idea moderation} and \textbf{room expiry controls} as optional features that we could implement if time permitted. With the given time, we completed the core workflow and also added commenting to our project. Idea moderation would have given instructors a means to manage individual submissions of ideas during the discussion. Instead, in the final application, instructors can close the room as a whole, as there are no controls for moderating individual ideas. Additionally, room expiry controls would have given instructors control over when a room expires. In our final application, it handles room expiry automatically using DynamoDB TTL to clean up expired room data.
+
+\subsection*{Limitations}
+
+BrainstormBoard does not require the users to sign in to use the product. The API identifies each user using the \texttt{X-User-Id header}. This information is provided by the client on a call and accepted without verification. In this, the application cannot reliably attribute an idea or vote to the student who submitted it. This same limitation also affects room closure. When room closure is requested, the API checks whether the supplied ID matches the room owner's ID, so someone who knows or can guess that ID can close the room as well.
+
+
+\vspace{\baselineskip}\noindent We considered adding sign-in through Amazon Cognito during development, but
+left it out due to time constraints. With Cognito sign-in, the API could
+verify a sign-in token and use the identity in that token to attribute
+ideas and votes to the correct student and also confirm that only the room
+owner can close the room.
