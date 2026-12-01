@@ -1,19 +1,197 @@
-% not written yet.
-
 \section{Comparison with a Relational Design}\label{sec:relational}
 
 \subsection{Schema and Access Patterns}
 
-\textit{To be written.}
+The different DynamoDB and PostgreSQL implementations support the same board operations; however, they organize the data differently. 
+In DynamoDB, rooms, participants, ideas, votes, and comments are stored as separate item types in one single table. Most items that belong 
+to a room share a partition key, and their sort keys let the application retrieve specific groups of items within that room. PostgreSQL stores 
+the same five types of data; however, it stores them in separate tables and uses foreign keys to record the relationship between them.
+
+\begin{table}[htbp]
+  \centering
+  \caption{How the DynamoDB and PostgreSQL data layouts affect five common
+    board operations.}
+  \label{tab:board-access-patterns}
+  \begin{tabularx}{\linewidth}{@{}p{0.20\linewidth}XX@{}}
+    \hline
+    \textbf{Operation} & \textbf{DynamoDB} & \textbf{PostgreSQL} \\
+    \hline
+    \textbf{Load the board}
+      & Queries a range of sort keys within the room. Idea items already
+        contain author names, vote counts, and comment counts.
+      & Joins ideas to participants for author names and counts the related
+        vote and comment rows. \\[0.5em]
+
+    \textbf{Cast a vote}
+      & Creates a vote marker and increments the idea's stored count in the
+        same transaction.
+      & Inserts a row into the votes table. The vote count is calculated
+        when the board loads. \\[0.5em]
+
+    \textbf{Find a room by join code}
+      & Looks up a separate item keyed by the join code to retrieve the room ID.
+      & Looks up the code on the room row using an index that covers only
+        open rooms. \\[0.5em]
+
+    \textbf{List an instructor's rooms}
+      & Queries a global secondary index keyed by instructor ID.
+      & Queries the rooms table using an index on the owner ID. \\[0.5em]
+
+    \textbf{Remove expired rooms}
+      & Copies the room's expiration time onto related items so Time to Live
+        (TTL) can delete each item individually.
+      & Uses a scheduled job to delete expired room rows. Cascading foreign
+        keys remove the related rows. \\
+    \hline
+  \end{tabularx}
+\end{table}
+
+\noindent\textbf{Board Loading and Voting.} Loading the board and casting a vote demonstrate how the two designs divide work between reads and writes. 
+DynamoDB updates the stored vote count whenever a vote is cast. In this case, the vote count is read when someone loads the board. 
+PostgreSQL inserts the votes as separate rows and counts the votes when the board is loaded. The same situation applies to author names as well. 
+PostgreSQL gets the current display name from the participant table, so that a name change also appears on older ideas. In DynamoDB, each idea keeps the name that was copied onto it when it was posted. 
+
+\vspace{\baselineskip}
+
+\noindent\textbf{Room Lookups.} The action of looking up rooms shows a different consequence of the data layout between PostgreSQL and DynamoDB. 
+PostgreSQL stores both the join code and the owner ID in the room row and indexes those columns for the two lookups. 
+In DynamoDB, the separate join-code item gives the application a direct lookup by code, so opening or closing a room also requires maintaining that item. 
+The secondary index for listing an instructor's rooms affects when changes become visible. For example, a newly created room may briefly be missing from the DynamoDB list, 
+while a new PostgreSQL query can see it once the creation transaction commits.
+
+\vspace{\baselineskip}
+
+\noindent\textbf{Expired Room Cleanup.} The layout of both databases also determines how expired rooms are removed. DynamoDB stores the expiration time on each related item, 
+allowing TTL to clean up the room automatically without a scheduled job. However, TTL deletion can take days, so the application checks expiration during normal use. 
+PostgreSQL stores the expiration time only on the room and checks it during normal use as well. When the scheduled job deletes the room, 
+the foreign-key relationships allow PostgreSQL to delete its related rows automatically.
 
 \subsection{Enforcing the Same Rules}
 
-\textit{To be written.}
+In PostgreSQL, many of the Brainstorm Board's rules are defined in the schema, where primary keys, foreign keys, and unique indexes enforce them whenever the relevant rows change. 
+In DynamoDB, we use item keys to represent those rules and add conditions to the writes that need to enforce them. The table shows how these approaches work in practice, 
+including which checks depend on the room's state when an operation runs.
+
+\begin{table}[htbp]
+  \centering
+  \caption{How DynamoDB and PostgreSQL enforce the Brainstorm Board's rules}
+  \label{tab:board-rule-enforcement}
+
+  \footnotesize
+  \begin{tabularx}{\linewidth}{@{}
+    >{\raggedright\arraybackslash}p{0.23\linewidth}
+    >{\raggedright\arraybackslash}X
+    >{\raggedright\arraybackslash}X
+    @{}}
+    \hline
+    \textbf{Rule} & \textbf{DynamoDB} & \textbf{PostgreSQL} \\
+    \hline
+
+    \textbf{Join codes are unique among open rooms}
+    & Creates a separate item keyed by the join code in the same transaction
+      as the room. A condition rejects the write if an unexpired code item
+      already exists.
+    & A unique index covering open rooms prevents two open rooms from sharing
+      a code. \\[0.5em]
+
+    \textbf{One vote per student per idea}
+    & Uses the student and idea IDs in the vote marker's key. A condition
+      rejects the write if that marker already exists.
+    & The votes table's primary key rejects a second vote for the same student
+      and idea. \\[0.5em]
+
+    \textbf{Closed rooms reject posts, votes, and comments}
+    & Checks that the room is open in the same transaction as the write.
+    & Checks that the room is open while holding a shared lock on the room
+      row. \\[0.5em]
+
+    \textbf{Only the owner can close a room}
+    & Checks the owner ID as a condition on the room update.
+    & Locks the room row for update and checks the owner ID before changing
+      its status. \\[0.5em]
+
+    \textbf{An idea must belong to the specified room}
+    & Includes the room ID in the idea's key, so a lookup with the wrong room
+      ID cannot find that idea.
+    & A foreign key on the room and idea IDs requires the pair to match an
+      existing idea. \\[0.5em]
+
+    \textbf{Students must join before posting or voting}
+    & The web client joins the room first. The database write does not check
+      for a participant item.
+    & Foreign keys require a matching participant row before a student can
+      post or vote. \\[0.5em]
+
+    \textbf{The displayed vote count matches the recorded votes}
+    & Updates the stored count and adds or removes the vote marker in the
+      same transaction.
+    & Counts the vote rows when the board loads. \\[0.5em]
+
+    \textbf{Expired rooms are hidden}
+    & Copies the expiration time onto related items so operations can check
+      it directly.
+    & Stores the expiration time on the room row and checks it when accessing
+      the room. \\
+    \hline
+  \end{tabularx}
+\end{table}
+
+\newpage
+
+\noindent\textbf{Uniqueness and Relationships.} The join-code and voting rules show how both designs use keys to enforce uniqueness in the database. 
+In our DynamoDB schema, each join code and student's vote on an existing idea has a specific item key. The write will then check if an item with that key exists already and whether it can be replaced. 
+In PostgreSQL, the unique index on open-room codes and the primary key on votes handle and reject duplicates automatically since it checks the primary key/unique index on each insertion. 
+The same difference carries over to relationships. PostgreSQL uses foreign keys to ensure that an idea belongs to the room and that a student has joined before posting or voting. 
+Our DynamoDB design checks the idea's room with its key and relies on the web client to join the student first.
+
+\vspace{\baselineskip}
+
+\noindent\textbf{Room Status, Ownership, Expiration.} Other rules depend on what is true whenever the operation actually runs. For example, whether a student can vote depends on whether the room is still open, 
+or whether someone can close the room depends on who owns it. For a vote, checking the room separately from the write could leave time for the instructor to close it. 
+DynamoDB includes this room check in the vote transaction itself, while PostgreSQL holds a shared lock on the room row until the voting transaction completes. 
+Section~8.3 shows what happens when multiple students attempt to vote at once.
+
+\vspace{\baselineskip}
+
+\noindent\textbf{Vote Count and Consistency.} The vote count brings the comparison back to the structure of the data described in Section~8.1. Since DynamoDB stores the total on the idea item and records 
+each vote in a separate marker, the transaction has to update both together whenever a vote is added or removed. PostgreSQL obtains the total from the recorded votes when the board loads. 
+In this case, there is no separate count to keep in sync. 
 
 \subsection{Concurrency: Conflicts versus Locks}
 
-\textit{To be written.}
+\noindent Suppose multiple students attempt to vote just as the instructor closes the room. The board needs to record the votes that go through only while the room is open and reject any that 
+come in after the room closes. DynamoDB and PostgreSQL both enforce this rule; however, they handle the overlap differently.
+
+\vspace{\baselineskip}
+
+\noindent\textbf{DynamoDB.} In our DynamoDB design, every post, vote, and comment checks the same room item (\texttt{META}) as part of its transaction. That shared check can cause two votes to conflict 
+even if they're for different ideas. In the single-room test with 300 simulated students, 63\% of votes needed a retry because of a conflict or throttling, and 57 of 1,500 failed after five attempts. 
+When we took the room check out for a test, the number of conflicts fell from 1,688 to 16. We kept the check in the application because it prevents students from changing a closed board. 
+Votes for the same idea can also conflict because they update the same stored count.
+
+\vspace{\baselineskip}
+
+\noindent\textbf{PostgreSQL.} In PostgreSQL, each vote takes a shared lock on the room row using \texttt{FOR SHARE}. Several votes can hold the lock at once because it is a shared lock and each then 
+inserts its own row. The board will count those rows when it loads. Closing the room requires a \texttt{FOR UPDATE} lock. The instructor's request waits until any votes holding a shared lock finish. 
+We saw this in our two-session test. A second vote on the same idea went through while the first vote transaction was still open. The close operation then waited about two seconds for the first transaction 
+to commit and the next vote was rejected because the room was closed. The test showed how PostgreSQL handles overlapping votes and room closure. We didn't measure throughput for PostgreSQL due to time limitations. 
 
 \subsection{Summary of Trade-offs}
 
-\textit{To be written.}
+\noindent
+PostgreSQL gave us more flexibility when we wanted to query the database for an answer the board wasn't originally designed to give, such as finding all ideas a student posted across multiple rooms. 
+It also made name changes more straightforward. Since the board reads the display name from the participant table, older posts will show the updated name the next time the board is loaded. 
+In our PostgreSQL design, the board does more work when it loads since it joins tables and counts the votes and comments.
+
+\vspace{\baselineskip}
+
+\noindent
+With DynamoDB, we designed the data around what the board was going to read most often. When someone opens a room, the app reads that room's items and uses the counts already stored on each idea. 
+This makes the cost of loading one board easier to predict as we add more rooms and scale, though each vote still has to update a stored count. DynamoDB also simplified two parts of the app outside of the board. 
+TTL cleans up expired rooms without a scheduled job, and streams trigger the function that sends live updates.
+
+\vspace{\baselineskip}
+
+\noindent
+For our board, we believe DynamoDB was a good fit because we knew which queries the app was going to have to run the most. The additional support for live updates and cleanup added even more reasons 
+for DynamoDB to be the correct fit.
