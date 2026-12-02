@@ -45,8 +45,8 @@ the right partition, DynamoDB never has to search the whole table.
 \noindent As a table grows in size or traffic, DynamoDB splits partitions and spreads
 them over more servers automatically, with no downtime and no work from the
 user~\cite{elhemali2022, partitions}. Splitting spreads load well when requests use many
-different keys. It cannot help one single, very busy item, because that item is still
-served by one partition~\cite{elhemali2022}. If most requests go to the same key, one
+different items. It cannot help one single, very busy item, because that item is still
+served by one partition~\cite{elhemali2022}. If most requests go to the same item, one
 partition receives most of the traffic. This is the hot partition problem (Sections~2.6
 and~7.4). In our application, everything in a room shares one partition key, so a busy
 room is the case we test.
@@ -57,7 +57,8 @@ Each partition is stored as three copies, called replicas, in different availabi
 zones (isolated locations within an AWS region)~\cite{elhemali2022, partitions}. This
 protects the data from hardware failures and from the loss of a whole zone. One replica
 is the leader and the other two are followers. If the leader fails, the followers elect
-a new one, so the partition stays available~\cite{elhemali2022}.
+a new one, but the new leader cannot serve writes or strongly consistent reads until the
+old leader's lease expires, so those requests are paused briefly~\cite{elhemali2022}.
 
 \medskip
 \noindent A request first reaches a request router (a front-end server that receives
@@ -75,8 +76,7 @@ An \emph{eventually consistent} read (the default) can be served by any replica,
 is faster and cheaper but may briefly miss a write that just finished. A
 \emph{strongly consistent} read is served by the leader and reflects every write that
 was already confirmed. Strongly consistent reads cost more, using twice the read
-capacity of an eventually consistent read. They also have higher latency, may fail
-during network or node problems, and are not available on global secondary
+capacity of an eventually consistent read, and they are not available on global secondary
 indexes~\cite{gsi, read-consistency}. Our application uses strongly consistent reads
 where a stale answer would be wrong, such as looking up a join code and connecting a
 WebSocket (Appendix~B).
@@ -105,6 +105,6 @@ mechanisms to cope with short spikes and uneven access:
 \end{itemize}
 
 \noindent These mechanisms reduce throttling but do not remove the partition limit. One
-key that receives more traffic than a single partition can handle will still be
+item that receives more traffic than a single partition can handle will still be
 throttled. Since a whole classroom sends its requests to one partition key in our
-design, Section~7.4 measures how a single busy room behaves.
+design, Section~7.2 measures how a single busy room behaves.
