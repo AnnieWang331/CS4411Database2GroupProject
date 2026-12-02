@@ -128,7 +128,6 @@ A [YouTube video](https://www.youtube.com/watch?v=tu6CemJ2Jz8) demonstrating the
     cd ~/CS4411/CS4411Database2GroupProject/
     python3 -m venv --without-pip .venv
     source .venv/bin/activate
-    .venv\Scripts\Activate.ps1
     ```
 
     The newline should start with `(.venv)`.\
@@ -186,13 +185,17 @@ A [YouTube video](https://www.youtube.com/watch?v=tu6CemJ2Jz8) demonstrating the
     ```
     curl -s "https://get.sdkman.io" | bash
     source "$HOME/.sdkman/bin/sdkman-init.sh"
-    sdk install java 17.0.13-tem
+    sdk install java 17.0.21.1+2-tem
     ```
+
+    SDKMAN only keeps the newest Java 17 build, so if it says that version isn't available, run
+    `sdk list java | grep "17\..*-tem"` and install the Java 17 version ending in `-tem` that it
+    lists (`sdk install java <that version>`).
 
     **Sample Output:**
 
     ```
-    sdk install java 17.0.13-tem
+    sdk install java 17.0.21.1+2-tem
 
     ... [More output here] ...
 
@@ -209,11 +212,11 @@ A [YouTube video](https://www.youtube.com/watch?v=tu6CemJ2Jz8) demonstrating the
 
     Done repackaging...
 
-    Installing: java 17.0.13-tem
+    Installing: java 17.0.21.1+2-tem
     Done installing!
 
 
-    Setting java 17.0.13-tem as default.
+    Setting java 17.0.21.1+2-tem as default.
     ```
 
     Check Java version again after installation. \
@@ -231,7 +234,7 @@ A [YouTube video](https://www.youtube.com/watch?v=tu6CemJ2Jz8) demonstrating the
     OpenJDK 64-Bit Server VM Temurin-17.0.13+11 (build 17.0.13+11, mixed mode, sharing)
     ```
 
-    The important take away is that openjdk version (i.e. Java version) is 17 or above.
+    The important take away is that openjdk version (i.e. Java version) is 17 or above. The exact 17 version number can differ from this sample.
 
 6.  **Setup for DynamoDB Local**
     **Command Input:**
@@ -246,7 +249,7 @@ A [YouTube video](https://www.youtube.com/watch?v=tu6CemJ2Jz8) demonstrating the
     **Sample Output for `ls`:**
 
     ```
-    DynamoDBLocal.jar  DynamoDBLocal_lib  LICENSE.txt  README.txt  THIRD-PARTY-LICENSES.txt  dynamodb_local_latest.zip  dynamodb_local_latest.zip.1
+    DynamoDBLocal.jar  DynamoDBLocal_lib  LICENSE.txt  README.txt  THIRD-PARTY-LICENSES.txt  dynamodb_local_latest.zip
     ```
 
     **Do not proceed if this doesn't match your output.**
