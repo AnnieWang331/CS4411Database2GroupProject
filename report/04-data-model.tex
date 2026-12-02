@@ -10,21 +10,22 @@ DynamoDB has no joins and no query optimizer (Section~\ref{sec:features}), so a 
 shaped around the questions the application will ask. AWS recommends listing the access patterns
 first and choosing keys second~\cite{nosql-design}, and we followed that order. The full design
 is in \texttt{docs/data-model.md}. The code is in \texttt{src/brainstorm/}: \texttt{keys.py}
-builds every key, and \texttt{rooms.py} and \texttt{ideas.py} hold one function per access
-pattern.
+builds every key, and \texttt{rooms.py}, \texttt{ideas.py} and \texttt{connections.py} hold a
+function for each access pattern that needs a call.
 
 \subsection{Access Patterns}\label{sec:dm-patterns}
 
 An \emph{access pattern} is one read or write the application needs, such as ``load a room's
-board'' or ``vote for an idea''. Before writing any code, we listed 21 of them and picked one
-DynamoDB operation for each. Table~\ref{tab:access-patterns} groups them by operation, and
-Appendix~\ref{app:access-patterns} lists all 21 separately.
+board'' or ``vote for an idea''. Before writing the data layer, we listed 18 of them and picked one
+DynamoDB operation for each. We added 3 more (P19--P21) for WebSocket connections when we built
+live updates. Table~\ref{tab:access-patterns} groups all 21 by operation, and
+Appendix~\ref{app:access-patterns} lists them separately.
 
 \begin{table}[htbp]
   \centering
   \footnotesize
-  \caption{Access patterns grouped by the operation that serves them. P-numbers match
-    \texttt{docs/data-model.md} and the code. ``Desc.'' means newest first.}
+  \caption{Access patterns grouped by the operation that serves them. P-numbers match the code
+    and \texttt{docs/data-model.md}. ``Desc.'' means newest first.}
   \label{tab:access-patterns}
   \begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}p{5.4cm}>{\raggedright\arraybackslash}X@{}}
     \toprule
@@ -59,7 +60,7 @@ our helper \texttt{query\_all} follows \texttt{LastEvaluatedKey} until the last 
 
 \subsection{Single-Table Layout}\label{sec:dm-layout}
 
-We store all eight item types in one table, \texttt{BrainstormBoard}, which is called a
+We store all 8 item types in one table (\texttt{BrainstormBoard}), which is called a
 \emph{single-table design} (Table~\ref{tab:items}). The keys \texttt{PK} and \texttt{SK} are
 strings, and each key value starts with an uppercase prefix joined with \texttt{\#}.
 
@@ -87,7 +88,7 @@ strings, and each key value starts with an uppercase prefix joined with \texttt{
       \texttt{VOTE\#\textless user\_id\textgreater\#\textless idea\_id\textgreater} &
       \texttt{idea\_sk} \\
     Comment & \texttt{ROOM\#\textless room\_id\textgreater} &
-      \texttt{COMMENT\#\textless idea\_id\textgreater\#\textless created\_at\textgreater\#\textless id\textgreater} &
+      \texttt{COMMENT\#\textless idea\_id\textgreater\#\textless created\_at\textgreater\#\textless comment\_id\textgreater} &
       \texttt{author\_name}, \texttt{body} \\
     Connection & \texttt{ROOM\#\textless room\_id\textgreater} &
       \texttt{WS\#\textless connection\_id\textgreater} & \texttt{connected\_at} \\
@@ -101,12 +102,13 @@ strings, and each key value starts with an uppercase prefix joined with \texttt{
 \texttt{ROOM\#\textless room\_id\textgreater}. These items form one \emph{item collection}, kept
 in sort-key order, so one \texttt{Query} can read any range of them. DynamoDB places data by a
 hash of the partition key~\cite{elhemali2022}, so a whole class also sends its traffic to one
-key, which we test in Section~\ref{sec:evaluation}. Only three things live outside the room: join
-codes, which need their own key to stay unique; the room's entry in the sparse index GSI1, which
-lists an instructor's rooms~\cite{sparse}; and connection lookups, because a WebSocket disconnect
-event only carries the connection id.
+key, which we test in Section~\ref{sec:evaluation}. Only 3 things live outside the room: join
+codes, which need their own key to stay unique; the room's entry in GSI1 (a sparse global
+secondary index: a second set of keys on the same table, holding only the items that have
+them~\cite{sparse}), which lists an instructor's rooms; and connection lookups, because a
+WebSocket disconnect event only carries the connection id.
 
-\paragraph{The sort-key order is part of the design.} Inside a room the prefixes sort as
+\paragraph{Sort-key order matters.} Inside a room the prefixes sort as
 \texttt{COMMENT\#} \textless{} \texttt{IDEA\#} \textless{} \texttt{META} \textless{}
 \texttt{USER\#} \textless{} \texttt{VOTE\#} \textless{} \texttt{WS\#}. So a board load is one
 range~\cite{key-conditions}: up to \texttt{META} from \texttt{IDEA\#} gives the room and its
@@ -118,18 +120,19 @@ in-room item type must therefore sort after \texttt{META} too.
 \paragraph{Timestamps and names.} Timestamps are fixed-width ISO~8601 strings in UTC with
 milliseconds, such as \texttt{2026-10-18T14:05:31.120Z}, so text order is time order. Putting
 \texttt{created\_at} at the start of an idea's sort key gives time-ordered ideas without an
-index. Every item stores an \texttt{entity\_type}, so the code and the stream consumer can tell
-items apart without parsing keys. Because \texttt{status} is a reserved
-word~\cite{reserved-words}, every expression refers to it as \texttt{\#status}.
+index. Every item stores an \texttt{entity\_type}, so the code and the stream function
+(Section~\ref{sec:impl-live}) can tell items apart without parsing keys. Because
+\texttt{status} is a reserved word~\cite{reserved-words}, every expression refers to it as
+\texttt{\#status}.
 
 \subsection{Enforcing Rules with Condition Expressions}\label{sec:dm-rules}
 
-The board has four rules: activity only in open rooms, one vote per student per idea, no shared
+The board has 4 rules: activity only in open rooms, one vote per student per idea, no shared
 join codes among open rooms, and only the owner closes a room. The obvious way to enforce them,
 \emph{check-then-write}, is a race. Between reading the room and writing, the room can close, or
 the same student can vote again from a second tab, and both requests pass the check. DynamoDB
-has no unique constraints or foreign keys either. So every rule is a condition expression, which
-DynamoDB evaluates against the stored item at the moment of the write~\cite{condition-expressions}.
+has no unique constraints or foreign keys either (Section~\ref{sec:features}). So every rule is
+a condition expression, which DynamoDB evaluates against the stored item at the moment of the write~\cite{condition-expressions}.
 Rules that span several items use one all-or-nothing \texttt{TransactWriteItems}
 call~\cite{transactions}. Table~\ref{tab:rules} lists every action.
 
@@ -148,13 +151,13 @@ call~\cite{transactions}. Table~\ref{tab:rules} lists every action.
     \midrule
     Create room & \texttt{Put} room & \texttt{attribute\_not\_exists(PK)} \\
     (unique code) & \texttt{Put} code item &
-      \texttt{attribute\_not\_exists(PK) OR expires\_at \textless{} :now} \\
+      \texttt{attribute\_not\_exists(PK) OR expires\_at~\textless{}~:now} \\
     \addlinespace
     Join (open room) & \texttt{ConditionCheck} room & Room check \\
      & \texttt{Update} participant & none \\
     \addlinespace
-    Post idea (open room) & \texttt{ConditionCheck} room & Room check + \texttt{:exp} \\
-     & \texttt{Put} idea & \texttt{attribute\_not\_exists(PK)} \\
+    Post idea & \texttt{ConditionCheck} room & Room check + \texttt{:exp} \\
+    (open room) & \texttt{Put} idea & \texttt{attribute\_not\_exists(PK)} \\
     \addlinespace
     Vote (open room, & \texttt{ConditionCheck} room & Room check \\
     one vote per user) & \texttt{Put} vote marker & \texttt{attribute\_not\_exists(PK)} \\
@@ -163,16 +166,16 @@ call~\cite{transactions}. Table~\ref{tab:rules} lists every action.
     Take vote back & \texttt{ConditionCheck} room & Room check \\
      & \texttt{Delete} vote marker & \texttt{attribute\_exists(PK)} \\
      & \texttt{Update} idea, \texttt{ADD vote\_count :minus\_one} &
-      \texttt{attribute\_exists(PK) AND vote\_count \textgreater{} :zero} \\
+      \texttt{attribute\_exists(PK) AND vote\_count~\textgreater{}~:zero} \\
     \addlinespace
-    Comment (open room) & \texttt{ConditionCheck} room & Room check + \texttt{:exp} \\
-     & \texttt{Put} comment & \texttt{attribute\_not\_exists(PK)} \\
+    Comment & \texttt{ConditionCheck} room & Room check + \texttt{:exp} \\
+    (open room) & \texttt{Put} comment & \texttt{attribute\_not\_exists(PK)} \\
      & \texttt{Update} idea, \texttt{ADD comment\_count :one} & \texttt{attribute\_exists(PK)} \\
     \addlinespace
     Close room & \texttt{Update} room, \texttt{SET \#status = :closed} &
       \texttt{owner\_id = :uid AND \#status = :open AND expires\_at \textgreater{} :now} \\
     (owner only) & \texttt{Delete} code item &
-      \texttt{attribute\_not\_exists(PK) OR room\_id = :rid} \\
+      \texttt{attribute\_not\_exists(PK) OR room\_id~=~:rid} \\
     \bottomrule
   \end{tabularx}
 \end{table}
@@ -180,26 +183,33 @@ call~\cite{transactions}. Table~\ref{tab:rules} lists every action.
 \paragraph{How the conditions work.} Uniqueness comes from keys: DynamoDB never stores two items
 with the same key, so a vote marker keyed by user and idea plus
 \texttt{attribute\_not\_exists(PK)} rejects a second vote, and the \texttt{CODE\#} item does the
-same for join codes. A code item may be reused once it has expired, because TTL can take days to
-delete it~\cite{ttl}. Counter updates are guarded by \texttt{attribute\_exists(PK)}, because an
-update on a missing key would create a new item~\cite{update-expressions}, here a broken idea
-holding only a count. The code still reads the room before writing, but only to copy its
-\texttt{expires\_at} onto the new item; for posts and comments, ``+ \texttt{:exp}'' makes sure
-that copy is right. The decision is always made by the condition.
+same for join codes. TTL (time to live: DynamoDB deletes an item some time after its expiry
+timestamp) can take days to remove an expired code item~\cite{ttl}, so the condition lets a new
+room reuse it once it's expired. Since an update on a missing key would create a new
+item~\cite{update-expressions} (here, a broken idea holding only a count), counter updates are
+guarded by \texttt{attribute\_exists(PK)}. \texttt{ADD vote\_count :one} is an \emph{atomic
+counter}: DynamoDB adds to the stored value itself~\cite{update-expressions}, so 2 votes at once
+never overwrite each other's count, and our code never reads the count to write it back. Before a
+join, post, vote or comment, the code reads the room to copy its \texttt{expires\_at} onto the
+new item and to answer 404 for a room that doesn't exist. For posts and comments,
+``+ \texttt{:exp}'' makes sure that copy is right. Whether an open room accepts the write is
+always decided by the condition.
 
 \paragraph{Knowing which rule failed.} A cancelled transaction returns one reason per action, in
 order~\cite{transactions, transactwriteitems}. Our wrapper \texttt{transact\_write}
 (\texttt{transactions.py}) exposes this as \texttt{failed(i)}, so for a vote, action~0 means the
 room is closed and action~1 means the student already voted. The API turns these into errors
-such as \texttt{409 already\_voted}, shown in Section~\ref{sec:demo}. Conflicts and throttling
-are retried as described in Section~\ref{sec:features}; failed conditions never are.
+such as \texttt{409 already\_voted}, shown in Section~\ref{sec:demo}. \texttt{transact\_write}
+retries conflicts and throttling (requests rejected for going over capacity) up to 5 attempts,
+waiting a random, growing delay before each one. It reuses one \texttt{ClientRequestToken}, so a retry can't apply twice. Failed conditions
+aren't retried.
 
 \paragraph{The room check has a cost.} A \texttt{ConditionCheck} counts as touching the item, and
-two transactions touching the same item at once conflict~\cite{transactions}. Every post, vote
-and comment checks the room's \texttt{META} item, so that is where a busy class collides. In our
-AWS benchmark (\texttt{scripts/benchmark.py}, 300 simulated students in one room), votes had
-1,688 conflicts with the check and 16 without it (Section~\ref{sec:evaluation}). We kept it so a
-closed board cannot change.
+two transactions touching the same item at once conflict~\cite{transactions}. Every write except
+creating and closing a room checks the room's \texttt{META} item, so that's where a busy class
+collides. In our AWS benchmark (300 simulated students in one room, see
+\texttt{scripts/benchmark.py}), votes had 1,688 conflicts with the check and 16 without it
+(Section~\ref{sec:evaluation}). We kept it so a closed board can't change.
 
 \subsection{Design Trade-offs}\label{sec:dm-tradeoffs}
 
@@ -210,12 +220,13 @@ who rejoins under a new name only sees it on new posts. Current names would need
 relational design uses a join instead (Section~\ref{sec:relational}).
 
 \paragraph{Every item copies the room's expiry.} This lets TTL delete a whole room with no code
-of ours~\cite{ttl}, and lets every condition check the expiry. The cost is that a room's lifetime
-(24 hours by default) is fixed at creation: extending it would mean rewriting every item in the room.
+of ours~\cite{ttl}, and lets any read or condition (such as reusing an expired join code) see
+that an item has expired without reading the room. The cost is that a room's lifetime (24 hours
+by default) is fixed at creation: extending it would mean rewriting every item in the room.
 
-\paragraph{Connections are stored twice.} The \texttt{WS\#} item lets the stream consumer list a
+\paragraph{Connections are stored twice.} The \texttt{WS\#} item lets the stream function list a
 room's connections with one \texttt{Query}, and the \texttt{CONN\#} item lets a disconnect find
 the room. A GSI on the connection id would replace the second item, but GSI reads are eventually
 consistent~\cite{gsi}, so a quick connect-then-disconnect could miss it. Disconnect events are
-also best-effort~\cite{apigw-connect}, so failed sends (\texttt{GoneException}) and TTL clean up
-what is left.
+also best-effort~\cite{apigw-connect}, so failed sends and TTL clean up what's left
+(Section~\ref{sec:impl-live}).
