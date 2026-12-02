@@ -65,7 +65,7 @@ every request), which checks who is calling and finds the partition that holds t
 item's key. For a write, the router sends the request to the partition's leader, which
 passes it to the followers, and the write is confirmed once two of the three replicas
 have stored it. For a read, the router picks a replica depending on the read consistency
-chosen (Section~2.5)~\cite{elhemali2022, read-write}. Since a write is confirmed after
+chosen (Section~2.5)~\cite{elhemali2022}. Since a write is confirmed after
 two replicas have it, it survives the loss of any single replica or zone.
 
 \subsection{Read Consistency and Transactions}
