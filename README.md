@@ -5,7 +5,7 @@
 Group project for **COMPSCI 4411/9538 (Databases II)** at Western University, Fall 2026, in the
 _In-Depth Analysis of Data Management Systems_ category (Amazon DynamoDB, Group 20).
 
-> **To Western students:** we recommand running the project on the Middlesex College lab computers for ease of setup, follow [these steps](#on-the-middlesex-college-lab-computers) from start to finish.
+> **To Western students:** we recommend running the project on the Middlesex College lab computers for ease of setup, follow [these steps](#on-the-middlesex-college-lab-computers) from start to finish.
 
 ### Overview
 
@@ -63,7 +63,7 @@ from AWS that runs on your machine. You don't need an AWS account for any of the
 
 ### On the Middlesex College lab computers
 
-**Recommended for students.** We recognize that everyone's PC setup, environment and experiences are different. In an effort to make sure that at least one set of instruction guaranteed to work for all student, we made this `step-by-step` guild for setting up the project on the lab computers located at **Middlesex College 2nd Floor Room 244**.
+**Recommended for students.** We recognize that everyone's PC setup, environment and experiences are different. In an effort to make sure that at least one set of instruction guaranteed to work for all student, we made this `step-by-step` guide for setting up the project on the lab computers located at **Middlesex College 2nd Floor Room 244**.
 
 Following this specific set of instruction on the lab PCs should make the setup friction-less.
 A [YouTube video](https://www.youtube.com/watch?v=tu6CemJ2Jz8) demonstrating these instruction on one of the lab PC also exists: <https://www.youtube.com/watch?v=tu6CemJ2Jz8>
@@ -179,7 +179,7 @@ A [YouTube video](https://www.youtube.com/watch?v=tu6CemJ2Jz8) demonstrating the
     ```
 
     Java version must be **Java 17** or above. \
-    If Java version is at **Java 17** or newer, preceed to the next step. \
+    If Java version is at **Java 17** or newer, precede to the next step. \
     Else, run these commands to setup Java 17. \
     **Command Input for Java 17 setup:**
 
@@ -216,7 +216,7 @@ A [YouTube video](https://www.youtube.com/watch?v=tu6CemJ2Jz8) demonstrating the
     Setting java 17.0.13-tem as default.
     ```
 
-    Check Jave version again after installation. \
+    Check Java version again after installation. \
     **Command Input:**
 
     ```
@@ -357,7 +357,7 @@ A [YouTube video](https://www.youtube.com/watch?v=tu6CemJ2Jz8) demonstrating the
     Serving HTTP on 127.0.0.1 port 8080 (http://127.0.0.1:8080/) ...
     ```
 
-And that is everything needed to run the service on lab computers. Open http://127.0.0.1:8080/ in a broswer to check out our project.
+And that is everything needed to run the service on lab computers. Open http://127.0.0.1:8080/ in a browser to check out our project.
 
 ### On Windows
 
