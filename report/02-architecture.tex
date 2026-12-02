@@ -1,27 +1,110 @@
-% not written yet.
 
 \section{Architecture of DynamoDB}\label{sec:architecture}
 
 \subsection{Design Principles}
 
-\textit{To be written.}
+DynamoDB is a fully managed, distributed NoSQL database. It is designed so that
+applications get steady, low-latency performance without managing servers or database
+clusters~\cite{devguide-intro}. Four principles shape its design:
+
+\begin{itemize}
+  \item \textbf{Automatic distribution:} DynamoDB spreads both data and request traffic
+    across many partitions and servers, so users never shard data or rebalance nodes by
+    hand~\cite{elhemali2022, devguide-intro}.
+  \item \textbf{Managed operations:} Storage allocation, replication and failover are
+    handled by the service, so developers can focus on how the application reads and
+    writes data~\cite{devguide-intro}. Capacity is also handled for the user in on-demand
+    mode, while in provisioned mode the user sets it (Section~3.7).
+  \item \textbf{Predictable performance at scale:} DynamoDB is designed to keep latency
+    in the single-digit milliseconds and availability high as tables and request rates
+    grow~\cite{elhemali2022}.
+  \item \textbf{Configurable trade-offs:} Applications choose settings such as read
+    consistency and capacity mode to fit their workload (Sections~2.5 and~3.7).
+\end{itemize}
 
 \subsection{Data Model}
 
-\textit{To be written.}
+DynamoDB organizes data into tables, items and attributes~\cite{core-components}. A
+table is a collection of items, an item is a collection of attributes (similar to a
+row), and an attribute is a name and a value. Apart from the primary key, a table has
+no fixed schema, so items in the same table can have different attributes.
+
+\medskip
+\noindent Every item is identified by its primary key, which is either a partition key
+alone or a partition key plus a sort key~\cite{core-components}. Items that share a
+partition key are stored together and ordered by the sort key.
 
 \subsection{Partitioning and Automatic Splitting}
 
-\textit{To be written.}
+DynamoDB stores a table's data in partitions. When an item is written or read, DynamoDB
+applies a hash function to its partition key, and the result decides which partition
+holds the item~\cite{elhemali2022, partitions}. Because every request goes straight to
+the right partition, DynamoDB never has to search the whole table.
+
+\medskip
+\noindent As a table grows in size or traffic, DynamoDB splits partitions and spreads
+them over more servers automatically, with no downtime and no work from the
+user~\cite{elhemali2022, partitions}. Splitting spreads load well when requests use many
+different keys. It cannot help one single, very busy item, because that item is still
+served by one partition~\cite{elhemali2022}. If most requests go to the same key, one
+partition receives most of the traffic. This is the hot partition problem (Sections~2.6
+and~7.4). In our application, everything in a room shares one partition key, so a busy
+room is the case we test.
 
 \subsection{Replication and the Request Path}
 
-\textit{To be written.}
+Each partition is stored as three copies, called replicas, in different availability
+zones (isolated locations within an AWS region)~\cite{elhemali2022, partitions}. This
+protects the data from hardware failures and from the loss of a whole zone. One replica
+is the leader and the other two are followers. If the leader fails, the followers elect
+a new one, so the partition stays available~\cite{elhemali2022}.
+
+\medskip
+\noindent A request first reaches a request router (a front-end server that receives
+every request), which checks who is calling and finds the partition that holds the
+item's key. For a write, the router sends the request to the partition's leader, which
+passes it to the followers, and the write is confirmed once two of the three replicas
+have stored it. For a read, the router picks a replica depending on the read consistency
+chosen (Section~2.5)~\cite{elhemali2022, read-write}. Since a write is confirmed after
+two replicas have it, it survives the loss of any single replica or zone.
 
 \subsection{Read Consistency and Transactions}
 
-\textit{To be written.}
+\textbf{Read consistency} -- DynamoDB offers two kinds of reads~\cite{read-consistency}.
+An \emph{eventually consistent} read (the default) can be served by any replica, so it
+is faster and cheaper but may briefly miss a write that just finished. A
+\emph{strongly consistent} read is served by the leader and reflects every write that
+was already confirmed. Strongly consistent reads cost more, using twice the read
+capacity of an eventually consistent read. They also have higher latency, may fail
+during network or node problems, and are not available on global secondary
+indexes~\cite{gsi, read-consistency}. Our application uses strongly consistent reads
+where a stale answer would be wrong, such as looking up a join code and connecting a
+WebSocket (Appendix~B).
+
+\medskip
+\noindent \textbf{Transactions} -- A transaction groups several reads or writes, on
+different items or even different tables, into one all-or-nothing
+operation~\cite{transactions}. Either every action succeeds or none is applied. This has
+a cost, because DynamoDB performs two underlying operations for every item in a
+transaction, one to prepare and one to commit, so a transactional write uses twice the
+capacity of a standard write~\cite{transactions}. If two transactions touch the same
+item at the same time, one of them will be cancelled. We measure this in Section~7.3.
 
 \subsection{Scalability: Burst and Adaptive Capacity}
 
-\textit{To be written.}
+Each partition has a limit: it can handle at most about 3,000 read units and 1,000 write
+units per second~\cite{burst-adaptive}. Real traffic is rarely even, so DynamoDB has two
+mechanisms to cope with short spikes and uneven access:
+
+\begin{itemize}
+  \item \textbf{Burst capacity:} DynamoDB keeps unused capacity for up to 300 seconds,
+    and a partition can spend it during a short spike~\cite{burst-adaptive}.
+  \item \textbf{Adaptive capacity:} DynamoDB gives more throughput to partitions that
+    receive more traffic, and can move a heavily used item into a partition of its
+    own~\cite{burst-adaptive}.
+\end{itemize}
+
+\noindent These mechanisms reduce throttling but do not remove the partition limit. One
+key that receives more traffic than a single partition can handle will still be
+throttled. Since a whole classroom sends its requests to one partition key in our
+design, Section~7.4 measures how a single busy room behaves.
