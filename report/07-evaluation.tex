@@ -313,6 +313,56 @@ while a \texttt{Scan}'s grows with the whole table, which is why the app never s
   \label{fig:scan}
 \end{figure}
 
+\subsection{Reading the Board}\label{sec:eval-reads}
+
+Every student loads the board (one \texttt{Query} on the room's partition) twice: once in the
+join phase, while the rest of the class is still joining and the board is almost empty, and once
+in the reload phase, when the whole class reloads the full board at the same moment.
+Table~\ref{tab:reads} shows both.
+
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{Board loads in the join and reload phases (on-demand). Latency includes botocore's
+    retries of throttled reads. No board load failed.}
+  \label{tab:reads}
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    & 30 students & 100 students & 300 students \\
+    \midrule
+    One room, joining, median / 95th pct (ms) & 34 / 40 & 34 / 44 & 36 / 110 \\
+    One room, reload, median / 95th pct (ms) & 91 / 138 & 438 / 507 & 4,174 / 4,875 \\
+    One room, items / read units per reload & 91 / 4 & 284 / 11.5 & 860 / 35 \\
+    \addlinespace
+    10 rooms, joining, median / 95th pct (ms) & 34 / 40 & 36 / 49 & 68 / 179 \\
+    10 rooms, reload, median / 95th pct (ms) & 36 / 42 & 71 / 94 & 373 / 506 \\
+    10 rooms, items / read units per reload & 10 / 0.5 & 31 / 1.5 & 91 / 4 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Joining.} While the rest of the class was joining, a board load took 34--36~ms at the
+median in every case but one. That's about the same as a single \texttt{Query} round trip in our
+setup (37~ms), so reads stayed fast while other students were writing to the same room. The
+exception is 10 rooms at 300 students, with a 68~ms median, and we don't know why. At 300
+students the 95th percentile also went up (110~ms in one room, 179~ms in 10 rooms).
+
+\paragraph{Reloading.} Reloads got slower as the class grew, mostly because the board grew with
+it, since every student posts ideas and a comment. The table's item counts are medians per
+load. A 300-student room's board is about 860 items and costs 35 read units to load, while each of the
+10 rooms holds 91 items for its 30 students. So the gap at 300 students (4,174 against
+373~ms) mixes a board 9 times bigger with a whole class reading from one partition key, and our
+data can't separate the two. One room at 30 students and 10 rooms at 300 students do reload the
+same board (91 items, 4 read units), with the same 30 readers per room. The only difference is
+that 300 loads ran at once instead of 30, and the median went from 91 to 373~ms. We didn't
+measure where that extra time went.
+
+\paragraph{Throttled reads.} Only one room at 300 students was throttled on reloads: 323
+throttled requests, and 144 of the 300 loads were retried at least once
+(Section~\ref{sec:eval-throttling} explains why on-demand throttles). Those retries are counted
+in the latency. Since every load succeeded, the tail here doesn't leave out any failures, unlike
+the votes (Section~\ref{sec:eval-threats}).
+
 \subsection{Threats to Validity}\label{sec:eval-threats}
 
 \paragraph{Shared table, fixed order.} Every scenario in a run shared one table and ran in a
