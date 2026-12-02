@@ -93,7 +93,7 @@ item at the same time, one of them will be cancelled. We measure this in Section
 \subsection{Scalability: Burst and Adaptive Capacity}
 
 Each partition has a limit: it can handle at most about 3,000 read units and 1,000 write
-units per second~\cite{burst-adaptive}. Real traffic is rarely even, so DynamoDB has two
+units per second~\cite{bp-partition-key}. Real traffic is rarely even, so DynamoDB has two
 mechanisms to cope with short spikes and uneven access:
 
 \begin{itemize}
