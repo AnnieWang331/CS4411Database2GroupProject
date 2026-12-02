@@ -34,8 +34,8 @@ shaped around the questions the application will ask~\cite{nosql-design}. A desi
 ignores this can be slow and expensive. DynamoDB also has limits that developers need to
 be aware of, such as hot partitions (one partition getting most of the
 traffic)~\cite{elhemali2022}, transaction conflicts~\cite{transactions}, delays in Time
-to Live (TTL, automatic deletion of expired items)~\cite{ttl}, and secondary indexes
-that are eventually consistent~\cite{gsi}.
+to Live (TTL, automatic deletion of expired items)~\cite{ttl}, and global secondary indexes
+(extra indexes on other attributes), which are eventually consistent~\cite{gsi}.
 
 \medskip
 \noindent This project studies DynamoDB in practice. Instead of only summarizing the
@@ -51,7 +51,7 @@ Our application is a real-time brainstorm board for classrooms. An instructor cr
 room with a topic and shares a six-character join code. Students join with the code,
 post ideas, vote on ideas, and comment on them. Everyone in the room sees changes as
 they happen in real time. The instructor can close a room, and rooms expire automatically after 24
-hours by default. Classroom traffic is bursty: when the instructor says 'vote now',
+hours by default. Classroom traffic is bursty: when the instructor says ``vote now'',
 the whole class writes to one room at the same moment, which matters for the
 hot-partition problem we measure in Section~7.
 
@@ -106,4 +106,4 @@ Section~7 evaluates its performance and Section~8 compares it with a relational 
 Section~9 discusses the strengths and weaknesses of DynamoDB and when not to use it.
 Section~10 describes the challenges we faced, Section~11 states the scope and
 limitations of our work, and Section~12 is the conclusion. Appendix~A explains how to reproduce
-our results, and Appendix~B lists all the 21 access patterns.
+our results, and Appendix~B lists all 21 access patterns.
