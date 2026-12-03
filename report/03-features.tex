@@ -76,9 +76,9 @@ instructor's list~\cite{gsi}.
 A \emph{local secondary index} (LSI) keeps the base table's partition key and
 provides a different sort key. This gives the application another way to order
 or narrow the same group of items, with the option of strongly consistent
-reads~\cite{working-with-dynamo,read-consistency}. An LSI must be defined at
+reads~\cite{read-consistency}. An LSI must be defined at
 table creation. It also imposes a 10~GB limit per partition key value, counting
-the base-table items and their entries across all LSIs~\cite{working-with-dynamo}.
+the base-table items and their entries across all LSIs~\cite{lsi}.
 
 \subsection{Query versus Scan}
 
@@ -147,8 +147,10 @@ data~\cite{elhemali2022}.
 \paragraph{Query optimization.}
 DynamoDB's native API has no relational-style query optimizer that
 automatically chooses an index. The application explicitly selects the table
-or secondary index to query~\cite{dynamodb-index-comparison}. Developers
-therefore start with the application's \emph{access patterns}: they identify
+or secondary index to query~\cite{dynamodb-index-comparison}. Also, DynamoDB does
+not support joins or foreign keys; it enforces primary key uniqueness.
+The application is then responsible for enforcing any additional uniqueness rules. 
+Developers therefore start with the application's \emph{access patterns}: they identify
 which items each request needs and in what order, then design the keys to
 support those reads~\cite{nosql-design}. A global secondary index provides
 a precomputed access path for a different lookup, and its projection
@@ -168,7 +170,7 @@ An atomic counter increments or decrements a numeric attribute in a single
 \linebreak[4]\texttt{UpdateItem} operation. DynamoDB applies each increment to the stored
 value, so concurrent updates do not overwrite one another's increments.
 Each successful call applies the change again, so retrying an update that
-already succeeded can count it twice~\cite{update-expressions}.
+already succeeded can count it twice~\cite{atomic-counters}.
 
 \paragraph{Transactions.}
 \texttt{TransactWriteItems} groups writes and condition checks into one
@@ -225,30 +227,31 @@ predictable traffic loads; however, you still pay for the total provisioned capa
 if some of it goes unused. Optional auto scaling allows you to adjust capacity between a 
 minimum and a maximum that the developer chooses to keep usage near a target percentage of 
 the allocated capacity. Provisioned capacity is measured in read capacity units (RCUs) and 
-write capacity units (WCUs). \cite{provisioned}.
+write capacity units (WCUs). One RCU supports one strongly consistent read per second for an item
+up to 4 KB. One WCU supports one standard write per second for an item up to 1 KB. \cite{provisioned}.
+DynamoDB will throttle requests when sustained read or write demand exceeds the provisioned capacity.
 
 \subsection{Security: Access Control and Encryption}
 
 \vspace{\baselineskip}
 
-\textbf{Access Control.} DynamoDB uses AWS Identity and Access Management 
-(IAM) to control who has access to its resources. AWS uses the credentials 
-that are signed on a request to identify the caller, such as a user or a role. 
-IAM has policies laid out that specify which actions the caller can perform, 
-what resources the actions can apply to, and any conditions that the user must 
-meet to perform the request. Using IAM gives the developer the ability to give 
-each service only the permission that it needs. For example, a service can have 
-permissions to read a table without permissions to delete items \cite{devguide-intro, dynamodb-iam}. 
+\textbf{Access Control.} DynamoDB uses AWS Identity and Access Management (IAM)
+to authenticate who is making a request and check whether they have permission
+to perform the requested action \cite{devguide-intro}. IAM policies let developers
+grant services only the permission they need. For example, a service can read a table
+without having the permission to delete items \cite{dynamodb-iam} In BrainstormBoard, each
+Lambda function has an IAM role that grants the permissions it needs. For example, the
+stream-processing function can query the table, delete items, read the table's DynamoDB stream,
+and send messages through the WebSocket API.
 
 \vspace{\baselineskip}
 
 \noindent\textbf{Encryption at rest.} DynamoDB automatically encrypts data saved
 on persistent storage using AES-256. This protects table data, secondary
-indexes, stream records, and backups. Data encryption keys encrypt the
-stored data, a table key protects those keys, and an AWS Key Management
-Service (KMS) key protects the table key. DynamoDB uses an AWS-owned
-KMS key by default. You can also choose an AWS-managed or
-customer-managed key \cite{encryption-at-rest}.
+indexes, stream records, and backups. DynamoDB uses a hierarchy of encryption keys. The AWS KMS
+key encrypts the root key in that hierarchy. \cite{encryption-how-it-works}. BrainstormBoard uses
+this default AWS-owned key to encrypt its table at rest. We configured the deployment file, 
+\texttt{template.yaml}, to use this key for the table by setting \texttt{SSEEnabled: false}.
 
 \vspace{\baselineskip}
 
