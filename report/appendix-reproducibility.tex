@@ -158,8 +158,9 @@ sam build
 sam deploy --parameter-overrides BudgetEmail=you@example.com
 \end{verbatim}
 }
-    The settings are in \texttt{samconfig.toml}: the stack is called \texttt{brainstorm-board}
-    and goes in \texttt{ca-central-1}. \texttt{sam deploy} shows you the changes and asks
+    The settings are in \texttt{samconfig.toml}: the stack is called
+    \texttt{brainstorm-board} and goes in \texttt{ca-central-1}.
+    \texttt{sam deploy} shows you the changes and asks
     before it applies them. The first deploy takes a few minutes, mostly for CloudFront.
     Leave out \texttt{--parameter-overrides} to leave the budget on AWS.
     \texttt{BudgetLimitUsd=10} changes the limit, which is 5~USD by default.
