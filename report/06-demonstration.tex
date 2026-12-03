@@ -1,19 +1,239 @@
-% not written yet.
-
 \section{Demonstration}\label{sec:demo}
+
+Our project is deployed in \texttt{ca-central-1}\footnote{\url{https://d2g1tqh0xh04pr.cloudfront.net}}.
+This section documents the demonstration of our project, while Appendix A documents the steps to run and deploy our project.
 
 \subsection{Instructor and Student Walkthrough}
 
-\textit{To be written.}
+There are two roles to participate in our project: instructor and student.
+\paragraph{The instructor} opens \texttt{/\#/host}.
+They can manage brainstorm board rooms by creating and closing them,
+and showcase a brainstorm board room on a big screen.
+
+\paragraph{Students} open \texttt{/}. They can join rooms via a code, set their names,
+upload brainstorm ideas, comment on other students' ideas, and upvote ideas they like.
+
+\paragraph{For our demonstration,} the instructor created a brainstorm board room titled ``Ideas for the end-of-term project showcase''.
+The room opens upon creation and gets the join code \texttt{Q9J R3Z} (Figure~\ref{fig:demo-projector}).
+Two students opened the site, joined the room via the room code shown on the projector, and picked a name.
+They posted ideas, voted, and commented in the room (Figure~\ref{fig:demo-student}). The projector shows an updated total count of students,
+and any posts, votes, and comments that the students have made within the room. When a brainstorm room
+has served its purpose, the instructor can choose to close the room by clicking \textit{Close Room} on the projector.
+The brainstorm board stays readable for up to 24 hours, but no new posts, votes, or comments can be added.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.85\linewidth]{demo-projector-board}
+  \caption{Instructor's view on a projector.}
+  \label{fig:demo-projector}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{subfigure}[t]{0.3\linewidth}
+    \centering
+    \includegraphics[height=7cm]{demo-student-board}
+    \caption{Open room}
+  \end{subfigure}
+  \hspace{1cm}
+  \begin{subfigure}[t]{0.3\linewidth}
+    \centering
+    \includegraphics[height=7cm]{demo-student-closed}
+    \caption{Closed room}
+  \end{subfigure}
+  \caption{A student's view on a phone.}
+  \label{fig:demo-student}
+\end{figure}
+
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{User actions and their API requests to DynamoDB.}
+  \label{tab:demo-actions}
+  \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.9cm}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    User action & Request (pattern) & DynamoDB \\
+    \midrule
+    Instructor starts a room & \texttt{POST /rooms} (P1) & Transaction: put the room's
+      \texttt{META} item and its \texttt{CODE\#Q9JR3Z} item \\
+    Student types the code & \texttt{GET /codes/\{code\}} (P2, P3) & Strongly consistent
+      \texttt{GetItem} on the code item, then \texttt{GetItem} on \texttt{META} \\
+    Student picks a name & \texttt{POST /rooms/\{id\}/join} (P4) & Transaction: room check,
+      update \texttt{USER\#\textless user\textgreater} \\
+    Board loads & \texttt{GET /rooms/\{id\}} (P7, P8) & One \texttt{Query} on the room's
+      partition, newest first \\
+    Student posts an idea & \texttt{POST /rooms/\{id\}/ideas} (P6) & Transaction: room check,
+      put \texttt{IDEA\#\textless time\textgreater\#\textless id\textgreater} \\
+    Student votes & \texttt{PUT \ldots/vote} (P11) & Transaction: room check, put
+      \texttt{VOTE\#\textless user\textgreater\#\textless idea\textgreater}, \texttt{ADD
+      vote\_count :one} on the idea \\
+    Student comments & \texttt{POST \ldots/comments} (P14) & Transaction: room check, put
+      \texttt{COMMENT\#\ldots}, \texttt{ADD comment\_count :one} on the idea \\
+    Instructor closes the room & \texttt{POST /rooms/\{id\}/close} (P16) & Transaction: set
+      \texttt{\#status} to \texttt{closed} if \texttt{owner\_id = :uid}, delete the code item \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\paragraph{Each room has its own partition.} After the session, we queried the partition key
+\texttt{ROOM\#\textless room\_id\textgreater} with no condition on the sort key.
+One \texttt{Query} returned all 11 items of the room (Table~\ref{tab:demo-items}), sorted by sort key.
+The board load in Table~\ref{tab:demo-actions} reads the same partition but stops at \texttt{META},
+so it skips the participants and vote markers that sort after it.
+
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{A list of items in the demonstrated room.}
+  \label{tab:demo-items}
+  \begin{tabular}{@{}llrl@{}}
+    \toprule
+    Sort key & \texttt{entity\_type} & Items & Holds \\
+    \midrule
+    \texttt{COMMENT\#\textless idea\textgreater\#\textless time\textgreater\#\textless id\textgreater}
+      & \texttt{COMMENT} & 1 & The comment on Bao's idea \\
+    \texttt{IDEA\#\textless time\textgreater\#\textless id\textgreater} & \texttt{IDEA} & 4 &
+      Text, author, \texttt{vote\_count}, \texttt{comment\_count} \\
+    \texttt{META} & \texttt{ROOM} & 1 & Topic, owner, status, join code \\
+    \texttt{USER\#\textless user\textgreater} & \texttt{PARTICIPANT} & 2 & The two students'
+      names \\
+    \texttt{VOTE\#\textless user\textgreater\#\textless idea\textgreater} & \texttt{VOTE} & 3 &
+      One marker per vote \\
+    \bottomrule
+  \end{tabular}
+\end{table}
 
 \subsection{Conditional Writes Rejecting Bad Actions}
 
-\textit{To be written.}
+
+Since the web client hides and disables buttons when those actions aren't allowed,
+we had to send the requests to the API directly to test the conditional writes.
+
+\paragraph{For our demonstration,} the instructor created a room, which a student then joined and posted
+an idea in.
+Then the student tried three things the app forbids. DynamoDB rejected each one inside the
+transaction (Table~\ref{tab:demo-rejected}).
+
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{Illegal API requests, their responses, and the condition that failed.}
+  \label{tab:demo-rejected}
+  \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    Attempt & Response & Condition that failed \\
+    \midrule
+    Vote for the same idea twice (the first vote returned \texttt{204}) &
+      \texttt{409 already\_voted} & \texttt{attribute\_not\_exists(PK)} on the vote marker, which
+      the first vote already wrote \\
+    Close the instructor's room & \texttt{403 not\_room\_owner} & \texttt{owner\_id = :uid} on the
+      room's \texttt{META} item \\
+    Post an idea after the instructor closed the room & \texttt{409 room\_closed} & The room
+      check, \texttt{\#status = :open} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+DynamoDB returns one reason code per action when a transaction is cancelled,
+and the data layer then raises the matching error.
+No data is changed and no new data is written when a condition fails.
 
 \subsection{From a Stream Record to a Live Update}
 
-\textit{To be written.}
+To demonstrate the live-update path end to end, we monitored both the table's stream
+and a WebSocket to the room at the same time, then posted one idea in the browser.
+Figure~\ref{fig:demo-stream} shows the stream record along with the message the socket received.
+Note that both outputs are shortened.
+
+\begin{figure}[htbp]
+  \centering
+  \footnotesize
+  \begin{minipage}[t]{0.48\linewidth}
+\begin{verbatim}
+"eventName": "INSERT",
+"dynamodb": {
+  "ApproximateCreationDateTime":
+    "2026-11-26 20:58:14-05:00",
+  "Keys": {
+    "PK": {"S": "ROOM#4216abbb..."},
+    "SK": {"S": "IDEA#...13.997Z#f494..."}},
+  "NewImage": {
+    "author_name": {"S": "Ada"},
+    "body": {"S": "Give a small prize for
+                   the best demo"},
+    "vote_count": {"N": "0"}, ...},
+  "StreamViewType": "NEW_AND_OLD_IMAGES"}
+\end{verbatim}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.48\linewidth}
+\begin{verbatim}
+{"type": "idea_added",
+ "room_id": "4216abbb...",
+ "idea": {
+   "author_name": "Ada",
+   "body": "Give a small prize for
+            the best demo",
+   "vote_count": 0,
+   "comment_count": 0,
+   "created_at": "2026-11-27T01:58:13.997Z",
+   "idea_sk": "IDEA#...13.997Z#f494...",
+   ...}}
+\end{verbatim}
+  \end{minipage}
+  \caption{\\Left: stream record of the new idea. \\Right: the
+    \texttt{idea\_added} message that reached the WebSocket.}
+  \label{fig:demo-stream}
+\end{figure}
+
+The record of the idea contains each value tagged by its type (\texttt{S} for string, \texttt{N} for number).
+\texttt{to\_event} turned it into the message on the right (Table~\ref{tab:messages}):
+the same fields as plain JSON, without \texttt{PK} and \texttt{SK} but with \texttt{idea\_sk},
+which the client needs to vote and comment.
+Then, the stream function sends it to every open socket in the room.
 
 \subsection{Time to Live Deleting Expired Rooms}
 
-\textit{To be written.}
+TTL has to be run on AWS since DynamoDB Local doesn't delete expired items.
+For this demonstration, we ran \texttt{ttl\_demo.py} on AWS (run \texttt{20261127T011549Z}).
+The test script makes 3 rooms that expire after 5 minutes. Each room has 8 items:
+the room itself, a join code item, 2 participants, 2 ideas, 2 votes and a comment, 27 items in total.
+Then the script checks every item, reads the table's stream for \texttt{REMOVE} records,
+and asks the HTTP API for each room and code.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{subfigure}{\linewidth}
+    \centering
+    \includegraphics[width=0.85\linewidth]{ttl-expired-check}
+    \caption{68 seconds after expiry}
+  \end{subfigure}
+
+  \vspace{2mm}
+  \begin{subfigure}{\linewidth}
+    \centering
+    \includegraphics[width=0.85\linewidth]{ttl-deleted-check}
+    \caption{14 minutes after expiry}
+  \end{subfigure}
+  \caption{Output of \texttt{ttl\_demo.py check}.}
+  \label{fig:demo-ttl}
+\end{figure}
+
+\paragraph{Expired rooms are hidden before deletion.} From the screenshots, we can see that
+no item had actually been deleted even after a full minute from expiry. But \texttt{get\_room} and
+\texttt{resolve\_code} already treated the rooms as deleted, and the API returned \texttt{404}
+(Figure~\ref{fig:demo-ttl}a).
+This is why every read and condition checks \texttt{expires\_at} itself instead of
+checking TTL (Section~\ref{sec:dm-tradeoffs}).
+
+
+\paragraph{TTL deletes the rooms in one go.} Two rooms were deleted at 01:33:48;
+the third room was deleted at 01:34:36, about 13 to 14 minutes after they expired.
+All items in the room were deleted at the same second, since they all inherit the room's \texttt{expires\_at}.
+The stream contains \texttt{REMOVE} records for each of the 24 room items,
+with the user identity for these records being \texttt{dynamodb.amazonaws.com}.
+This is how \texttt{is\_ttl\_delete} tells a TTL delete from one of ours and sends \texttt{room\_expired} (Table~\ref{tab:messages}).
+
+\paragraph{There's no way to know when exactly something will be deleted beforehand.}
+Note that for our demonstration, AWS deleted the rooms around 11 to 17 minutes after expiry.
+AWS only promises deletion within a few days~\cite{ttl},
+so the same test would very likely record completely different times for when they're actually deleted.
