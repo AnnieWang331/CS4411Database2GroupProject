@@ -62,7 +62,7 @@ Those design choices carry clear trade-offs when query requirements evolve, writ
 
 \subsection{When Not to Use DynamoDB}
 
-Drawing on our empirical findings and the relational comparison in Section~\ref{sec:comparison}, teams should avoid DynamoDB when an application exhibits any of the following characteristics.
+Drawing on our empirical findings and the relational comparison with PostgreSQL, teams should avoid DynamoDB when an application exhibits any of the following characteristics.
 
 \noindent\textbf{Ad-hoc analytics and evolving reporting queries.} Workloads that frequently ask new cross-partition questions---such as finding the most active rooms across a week---require either continuous GSI proliferation or costly full-table scans, making a relational or analytical database (or an export pipeline to one) a better choice.
 
