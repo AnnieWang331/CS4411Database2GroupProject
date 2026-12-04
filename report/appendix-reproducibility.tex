@@ -1,5 +1,286 @@
-% not written yet.
-
 \section{Reproducing Our Results}\label{app:reproducibility}
 
-\textit{To be written.}
+Our project can be run from our repository:
+\begin{center}
+  \url{https://github.com/AnnieWang331/CS4411Database2GroupProject}
+\end{center}
+
+\subsection{Requirements for Running Locally}
+
+\begin{itemize}
+  \item Python 3.12 or newer.
+  \item Git.
+  \item One of the following:
+    \begin{itemize}
+      \item Docker
+      \item Podman
+      \item Java 17 or newer
+    \end{itemize}
+\end{itemize}
+
+\subsection{Running Locally}\label{app:repro-local}
+
+The full instructions for users from Linux, macOS, and Windows can be found in \texttt{README.md}.
+The subsection called ``On the Middlesex College lab computers'' in \texttt{README.md} has a detailed
+step-by-step guide with expected output for running our project for the Linux computers in
+Middlesex College room~244. A video detailing the full setup on the lab computers can be found here:
+\begin{center}
+  \url{https://www.youtube.com/watch?v=tu6CemJ2Jz8}
+\end{center}
+
+\begin{enumerate}
+  \item \textbf{Open a Bash terminal.} Open a Bash terminal with \texttt{Ctrl + Alt + T}, then
+    make a new folder called \texttt{CS4411} and \texttt{cd} into it:
+{\footnotesize
+\begin{verbatim}
+mkdir -p ~/CS4411 && cd ~/CS4411
+\end{verbatim}
+}
+  \item \textbf{Clone the repository.} From this point on, every command is pasted into and run
+    in the Bash terminal.
+{\footnotesize
+\begin{verbatim}
+git clone https://github.com/AnnieWang331/CS4411Database2GroupProject.git
+\end{verbatim}
+}
+  \item \textbf{Check the Python version.} Python should be pre-installed, but it's best
+    practice to check its version. Any version from Python~3.12 up is okay.
+{\footnotesize
+\begin{verbatim}
+python3 -V
+\end{verbatim}
+}
+  \item \textbf{Set up the virtual environment.} The new line should start with
+    \texttt{(.venv)}. Then continue the setup in the virtual environment:
+{\footnotesize
+\begin{verbatim}
+cd ~/CS4411/CS4411Database2GroupProject/
+python3 -m venv --without-pip .venv
+source .venv/bin/activate
+wget https://bootstrap.pypa.io/get-pip.py
+python3 get-pip.py
+pip install -r requirements-dev.txt
+\end{verbatim}
+}
+  \item \textbf{Check the Java version.} We set up DynamoDB Local without Docker because we
+    don't have \texttt{sudo} privileges on the school lab computers. The Java version must be
+    Java~17 or above. If it is, proceed to the next step. Otherwise, run the last three commands
+    to set up Java~17, then check the Java version again. SDKMAN only keeps the newest Java~17
+    build, so if that version isn't available, install the Java~17 version ending in
+    \texttt{-tem} that \texttt{sdk list java} shows.
+{\footnotesize
+\begin{verbatim}
+java -version
+curl -s "https://get.sdkman.io" | bash
+source "$HOME/.sdkman/bin/sdkman-init.sh"
+sdk install java 17.0.21.1+2-tem
+\end{verbatim}
+}
+  \item \textbf{Set up DynamoDB Local.} Don't proceed if \texttt{ls} doesn't list
+    \texttt{DynamoDBLocal.jar} and \\\texttt{DynamoDBLocal\_lib}.
+{\footnotesize
+\begin{verbatim}
+mkdir -p ~/CS4411/dynamodb_local && cd ~/CS4411/dynamodb_local
+wget https://d1ni2b6xgvw0s0.cloudfront.net/v3.x/dynamodb_local_latest.zip
+jar -xf dynamodb_local_latest.zip
+ls
+\end{verbatim}
+}
+  \item \textbf{Run DynamoDB Local.} It runs on port 8000. Keep this terminal open.
+{\footnotesize
+\begin{verbatim}
+java "-Djava.library.path=./DynamoDBLocal_lib" -jar DynamoDBLocal.jar -inMemory -sharedDb
+\end{verbatim}
+}
+  \item \textbf{Open a new terminal and set up the environment variables.} These commands don't
+    print anything.
+{\footnotesize
+\begin{verbatim}
+cd ~/CS4411/CS4411Database2GroupProject/
+source .venv/bin/activate
+export DYNAMODB_ENDPOINT_URL="http://localhost:8000"
+\end{verbatim}
+}
+  \item \textbf{Create the table and add demo data.} \texttt{seed.py} prints the demo board.
+{\footnotesize
+\begin{verbatim}
+python3 scripts/create_table.py
+python3 scripts/seed.py
+\end{verbatim}
+}
+  \item \textbf{Run the tests.} All 148 tests should pass. Without
+    \texttt{REQUIRE\_DYNAMODB\_LOCAL}, tests that can't reach DynamoDB Local are skipped instead
+    of failing.
+{\footnotesize
+\begin{verbatim}
+export REQUIRE_DYNAMODB_LOCAL="1"; pytest
+\end{verbatim}
+}
+  \item \textbf{Run the backend.} This starts the HTTP API and the live updates.
+{\footnotesize
+\begin{verbatim}
+python3 scripts/serve_local.py
+\end{verbatim}
+}
+  \item \textbf{Open a new terminal and run the frontend.}
+{\footnotesize
+\begin{verbatim}
+cd ~/CS4411/CS4411Database2GroupProject
+python3 -m http.server 8080 -b 127.0.0.1 -d web
+\end{verbatim}
+}
+\end{enumerate}
+
+\texttt{http://127.0.0.1:8080/\#/host} opens to the teacher view which can manage
+rooms; \\\texttt{http://127.0.0.1:8080} opens to the student's view which can join a room via room code,
+and send messages to the brainstorm board.
+
+\subsection{Requirements for Running on AWS}
+
+\begin{itemize}
+  \item AWS account and profile
+  \item SAM CLI
+  \item AWS CLI
+\end{itemize}
+
+\subsection{Running on AWS}
+
+We use AWS SAM (Serverless Application Model) for the deployment.
+SAM is a CloudFormation extension for Lambda functions and API Gateway,
+so the whole stack is one file, \texttt{template.yaml}, and one command to create or delete it.
+
+\begin{enumerate}
+  \item \textbf{Deploy.}
+{\footnotesize
+\begin{verbatim}
+export AWS_PROFILE=<your-profile>
+sam build
+sam deploy --parameter-overrides BudgetEmail=you@example.com
+\end{verbatim}
+}
+    The settings are in \texttt{samconfig.toml}: the stack is called
+    \\\texttt{brainstorm-board} and goes in \texttt{ca-central-1}.
+    \texttt{sam deploy} shows you the changes and asks
+    before it applies them. The first deploy takes a few minutes, mostly for CloudFront.
+    Leave out \texttt{--parameter-overrides} to leave the budget on AWS.
+    \texttt{BudgetLimitUsd=10} changes the limit, which is 5~USD by default.
+
+    When it finishes, it prints the outputs. \texttt{ApiUrl} is the API, \texttt{WebSocketUrl} is
+    for live updates and \texttt{WebUrl} is the web client.
+
+  \item \textbf{Upload the web client.}
+{\footnotesize
+\begin{verbatim}
+python scripts/deploy_web.py --dry-run   # list what it would upload
+python scripts/deploy_web.py
+\end{verbatim}
+}
+    This reads the stack's outputs, uploads \texttt{web/} to the bucket and tells CloudFront to
+    drop its cached copy. It doesn't upload \texttt{web/config.js} as it is, since that points at
+    your own computer. It writes a new one with the stack's \texttt{ApiUrl} and
+    \texttt{WebSocketUrl} instead. Use \texttt{--stack} if you named the stack something else.
+
+    Then open \texttt{\textless WebUrl\textgreater/\#/host} on a laptop and \texttt{WebUrl} on your
+    phone. It can take a few minutes before CloudFront serves the new files.
+
+  \item \textbf{Run the benchmark on AWS.} The same commands work against AWS. \texttt{run} makes
+    its own on-demand table next to the deployed one, so the demo table isn't touched, and deletes
+    it at the end. \texttt{--provisioned} uses a table with 20 write units instead (inside the free
+    tier), to see throttling. \texttt{live} goes through the deployed APIs (Streams, Lambda and API
+    Gateway), using the \texttt{ApiUrl} and \texttt{WebSocketUrl} outputs:
+{\footnotesize
+\begin{verbatim}
+unset DYNAMODB_ENDPOINT_URL
+export AWS_PROFILE=<your-profile> AWS_REGION=ca-central-1
+python scripts/benchmark.py run
+python scripts/benchmark.py run --provisioned --scenarios hot-room --students 30,100
+python scripts/benchmark.py live --api-url <ApiUrl> --ws-url <WebSocketUrl>
+python scripts/benchmark.py cloudwatch <run id>   # a few minutes after a run
+\end{verbatim}
+}
+    \texttt{cloudwatch} saves what DynamoDB itself counted during the run (throttled requests,
+    transaction conflicts, capacity used, server-side latency) to
+    \texttt{bench-\textless run id\textgreater-cloudwatch.csv}. A full run used about 140,000
+    write units on on-demand, roughly 10 cents.
+
+  \item \textbf{Show TTL deleting rooms.} TTL removes a room some time after its
+    \texttt{expires\_at}, so seeing it takes two steps. \texttt{start} makes a few rooms that expire
+    in 5 minutes and saves their items to \texttt{benchmarks/results/}:
+{\footnotesize
+\begin{verbatim}
+python scripts/ttl_demo.py start
+\end{verbatim}
+}
+    Then run \texttt{check} with the run id it printed, as often as you like. It records which items
+    are gone, reads the table's stream for their \texttt{REMOVE} records (each delete's time, and
+    whether TTL made it), and checks that the API already hides the rooms (\texttt{404}) before TTL
+    deletes them. The stream only keeps records for 24 hours, so check at least twice a day until
+    everything is gone:
+{\footnotesize
+\begin{verbatim}
+python scripts/ttl_demo.py check <run id> --api-url <ApiUrl>
+\end{verbatim}
+}
+
+  \item \textbf{Tear down.} The bucket has to be empty before CloudFormation can delete it:
+{\footnotesize
+\begin{verbatim}
+aws s3 rm s3://<WebBucketName> --recursive
+sam delete
+\end{verbatim}
+}
+    \texttt{sam delete} removes everything the template made, including the table and all its
+    data.
+\end{enumerate}
+
+\subsection{Commands for Benchmarking}
+
+Table~\ref{tab:repro} lists each benchmark results in the report with their commands.
+Note that some benchmarks requires setting our project up in AWS, DynamoDB Local is not enough to
+run all our benchmark tests.
+
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{Reproducing the report's results. Scripts are in \texttt{scripts/}, and results are
+    saved to \texttt{benchmarks/results/} under a new run id.}
+  \label{tab:repro}
+  \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.3cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{1.6cm}@{}}
+    \toprule
+    Result & Command & Needs \\
+    \midrule
+    Walkthrough, rejected actions and live updates (Section~\ref{sec:demo}) &
+      \texttt{serve\_local.py} and the web client (Appendix~\ref{app:repro-local}); the rules are
+      also tested by \texttt{pytest} & DynamoDB Local \\
+    \addlinespace
+    Expired rooms hidden from reads (Section~\ref{sec:demo}) &
+      \texttt{ttl\_demo.py start}, then \texttt{ttl\_demo.py check \textless run id\textgreater} &
+      DynamoDB Local \\
+    \addlinespace
+    Charts in Section~\ref{sec:evaluation}, from our saved runs &
+      \texttt{bench\_charts.py --run 20261126T024200Z --provisioned-run 20261126T024530Z
+      --live-run 20261126T024546Z} & Nothing \\
+    \addlinespace
+    Relational baseline (Section~\ref{sec:relational}) &
+      Start \texttt{postgres:18} with \texttt{sql/} mounted, then run \texttt{schema.sql},
+      \texttt{queries.sql}, \texttt{checks.sql} and \texttt{demo.sql} with \texttt{psql} &
+      Docker or Podman \\
+    \addlinespace
+    Load results in Section~\ref{sec:evaluation} (on-demand) &
+      \texttt{benchmark.py run}, then \texttt{benchmark.py cloudwatch \textless run id\textgreater}
+      & AWS \\
+    \addlinespace
+    Provisioned capacity (Section~\ref{sec:eval-capacity}) &
+      \texttt{benchmark.py run --provisioned --scenarios hot-room --students 30,100} & AWS \\
+    \addlinespace
+    Live-update latency (Section~\ref{sec:eval-live}) &
+      \texttt{benchmark.py live --api-url \textless ApiUrl\textgreater{} --ws-url
+      \textless WebSocketUrl\textgreater} & AWS stack \\
+    \addlinespace
+    TTL deleting expired rooms (Section~\ref{sec:demo}) &
+      \texttt{ttl\_demo.py start}, then \texttt{check \textless run id\textgreater{} --api-url
+      \textless ApiUrl\textgreater} at least every 12 hours until every item is gone & AWS stack \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
