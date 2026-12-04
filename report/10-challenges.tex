@@ -1,5 +1,71 @@
-% not written yet.
-
 \section{Challenges and How We Overcame Them}\label{sec:challenges}
 
-\textit{To be written.}
+Developing and benchmarking BrainstormBoard exposed several practical challenges spanning transaction semantics, contention under load, client-side benchmarking, SDK behavior, and AWS infrastructure configuration. Below we document the main challenges encountered and how they were resolved.
+
+\subsection{Enforcing Business Rules Without Check-Then-Write}
+
+\noindent\textbf{Context.} In \texttt{rooms.py} and \texttt{ideas.py}, the application must enforce several invariants concurrently: at most one vote per user on a given idea, unique room join codes, rejection of new activity in closed rooms, and restriction of room closure to the room owner.
+
+\noindent\textbf{Problem.} A naive read-then-write sequence---reading room state or checking prior votes before issuing a write---introduces race conditions. Between the read and the write, an instructor can close a room or a student can submit a duplicate vote from another browser tab, allowing conflicting operations to proceed.
+
+\noindent\textbf{Resolution.} Each rule was expressed as a conditional expression evaluated atomically within a \texttt{TransactWriteItems} operation. Writes targeting room items include a \texttt{ConditionCheck} verifying that the room remains open and unexpired (\texttt{\#status = :open AND expires\_at > :now}), while join-code uniqueness is enforced through a dedicated \texttt{CODE\#<code>} item guarded by \texttt{attribute\_not\_exists(PK)} or \texttt{expires\_at < :now}.
+
+\noindent\textbf{Architectural Takeaway.} Because DynamoDB does not provide relational unique constraints or foreign keys, domain invariants must be encoded directly into key structure and atomic transaction conditions.
+
+\vspace{\baselineskip}
+
+\subsection{Hot-Item Contention on the Room Rather Than the Partition}
+
+\noindent\textbf{Context.} During AWS load testing of \texttt{ideas.vote}, we compared the \texttt{hot-room} scenario (all simulated students voting in a single room) against the \texttt{no-room-check} scenario (omitting the room condition check from vote transactions).
+
+\noindent\textbf{Problem.} We initially expected throughput in a single room to be bounded by the standard 1,000 WCU per-partition limit. Instead, throughput plateaued at roughly 65--80 votes/s across class sizes while consuming roughly half of the partition's write capacity; at 300 students, nearly two-thirds of votes required retries and 4\% failed after five attempts. Every post, vote, and comment transaction included a \texttt{ConditionCheck} against the room's \texttt{META} item, turning that single item into a point of contention.
+
+\noindent\textbf{Resolution.} Rather than assuming the bottleneck, we evaluated the \texttt{no-room-check} variant empirically. Removing the room check from votes reduced conflicts from 1,688 to 16, eliminated vote failures, and nearly tripled throughput. We retained the room check in the application to preserve immutability once a room closes and documented this trade-off explicitly.
+
+\noindent\textbf{Architectural Takeaway.} A \texttt{ConditionCheck} within a transaction counts as touching the target item; consequently, an item checked by every concurrent write can induce contention well before partition capacity limits are reached.
+
+\vspace{\baselineskip}
+
+\subsection{Benchmark Bottlenecks on the Client Machine}
+
+\noindent\textbf{Context.} Our load-testing harness in \texttt{scripts/benchmark.py} simulates concurrent student sessions against DynamoDB.
+
+\noindent\textbf{Problem.} An initial AWS run modeled each student as a thread within a single Python process. As simulated class size increased from 30 to 300 students---even when distributed across 10 rooms with minimal contention---observed latency rose from approximately 300~ms to 3~s, throughput plateaued at 90--150~ops/s, and one CPU core remained saturated. Python's Global Interpreter Lock (GIL) caused request queueing on the client machine rather than reflecting database limits.
+
+\noindent\textbf{Resolution.} We discarded the initial run, distributed simulated students across one worker process per available CPU core, and recorded per-process CPU utilization across every benchmark phase so client saturation can be verified directly from the results.
+
+\noindent\textbf{Architectural Takeaway.} Load-generator resource constraints and runtime bottlenecks must be ruled out before attributing latency degradation or throughput ceilings to the database tier.
+
+\vspace{\baselineskip}
+
+\subsection{Condition Builders Breaking Transactions in \texttt{boto3}}
+
+\noindent\textbf{Context.} Transaction construction and execution in \texttt{src/brainstorm/transactions.py} using the AWS SDK for Python (\texttt{boto3}).
+
+\noindent\textbf{Problem.} While \texttt{boto3}'s \texttt{Attr} and \texttt{Key} condition builders behave as expected on standalone operations such as \texttt{put\_item}, using them inside \texttt{TransactWriteItems} places expression attribute placeholders at the top level of the request payload in a manner rejected by DynamoDB.
+
+\noindent\textbf{Resolution.} We standardized all transaction conditions on explicit expression strings paired with manually constructed \texttt{\#name} and `:value` placeholder mappings.
+
+\noindent\textbf{Architectural Takeaway.} High-level SDK helpers do not always serialize identically across every API operation; inspecting the generated request structure is essential when an abstraction fails under transactional APIs.
+
+\vspace{\baselineskip}
+
+\subsection{Over-Broad IAM Permissions and Event Source Mapping Updates}
+
+\noindent\textbf{Context.} Infrastructure-as-code definitions in \texttt{template.yaml} governing the stream-processing Lambda function and its DynamoDB stream trigger.
+
+\noindent\textbf{Problem.} Using the AWS SAM \texttt{Events: Type: DynamoDB} shorthand attached the managed \texttt{AWSLambdaDynamoDBExecutionRole}, granting stream read permissions across all DynamoDB streams in the account (\texttt{Resource: "*"}). Transitioning to an explicit \texttt{AWS::Lambda::EventSourceMapping} failed on an existing stack with \texttt{409 AlreadyExists} because CloudFormation provisions the new mapping prior to removing the existing one, whereas Lambda permits only one mapping per stream and function pair.
+
+\noindent\textbf{Resolution.} We replaced the shorthand with an explicit \texttt{AWS::Lambda::EventSourceMapping} scoped to \texttt{Table.StreamArn}, and on existing stacks we performed an intermediate deployment without the mapping before applying the new mapping configuration (fresh stack deployments do not encounter this conflict).
+
+\noindent\textbf{Architectural Takeaway.} Framework shortcuts can introduce overly broad default IAM policies, and replacing event source mappings on live stacks is not atomic and requires careful rollout ordering.
+
+\vspace{\baselineskip}
+
+\subsection{Additional Implementation and Operational Challenges}
+
+\noindent\textbf{Faster-than-expected TTL expiration.} Because AWS documentation notes that TTL deletions typically occur within a few days, we prepared TTL test artifacts well ahead of recording. In practice, expired items on AWS were removed 11--17 minutes after \texttt{expires\_at}, whereas DynamoDB Local never deleted expired items automatically; because read paths explicitly check \texttt{expires\_at}, correctness never depended on TTL timing.
+
+\noindent\textbf{Reconciling board reloads with concurrent live updates.} Because WebSocket connections only receive events emitted after connection establishment and clients reload the board over HTTPS upon connecting, an in-flight reload could overwrite a more recent live event. Queueing incoming messages during reloads, transmitting vote totals rather than incremental deltas, and updating only the targeted DOM element (preserving cursor positions in active comment inputs) extended stream idempotency to the client.
+
+\noindent\textbf{Handling differing stream record schemas across APIs.} A TTL verification pass observed 27 \texttt{REMOVE} stream records without identifying TTL deletions because the DynamoDB Streams \texttt{GetRecords} API uses \texttt{\{"Type", "PrincipalId"\}} whereas Lambda event delivery uses \texttt{\{"type", "principalId"\}}, and synthetic unit tests only reflected the Lambda format. Adding schema normalization in \texttt{stream\_events.from\_get\_records} and incorporating a real AWS TTL record as a test fixture ensured test coverage against actual service payloads.
