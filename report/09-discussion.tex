@@ -4,7 +4,7 @@
 
 Across our architecture analysis, implementation, and benchmark runs, DynamoDB's design provides clear advantages when an application's access patterns are known upfront.
 
-\noindent\textbf{Predictable reads for known access patterns.} In general, a Query reads one partition key's items in sort-key order, and its latency and cost depend on the volume of data read rather than total table size; grouping related records into an item collection under one partition key replaces relational joins with a single request, supporting DynamoDB's core goal of predictable performance at any scale. In BrainstormBoard, everything in a room lives under ROOM#<room_id>, and the sort-key order places comments, ideas, and the room's META item together so one Query loads the entire board. On a table with 15,273 items, loading a 30-idea board took 37 ms at the median and consumed 1.5 read units, whereas a filtered Scan of the same room took 282 ms and 567 read units.
+\noindent\textbf{Predictable reads for known access patterns.} In general, a Query reads one partition key's items in sort-key order, and its latency and cost depend on the volume of data read rather than total table size; grouping related records into an item collection under one partition key replaces relational joins with a single request, supporting DynamoDB's core goal of predictable performance at any scale. In BrainstormBoard, everything in a room lives under ROOM\#<room\_id>, and the sort-key order places comments, ideas, and the room's META item together so one Query loads the entire board. On a table with 15,273 items, loading a 30-idea board took 37 ms at the median and consumed 1.5 read units, whereas a filtered Scan of the same room took 282 ms and 567 read units.
 
 \vspace{\baselineskip}
 
