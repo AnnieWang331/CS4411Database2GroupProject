@@ -1,5 +1,85 @@
-% not written yet.
-
 \section{Discussion: Strengths, Weaknesses and When Not to Use DynamoDB}\label{sec:discussion}
 
-\textit{To be written.}
+\subsection{Strengths of DynamoDB}
+
+Across our architectural analysis, implementation, and benchmark runs, DynamoDB's design provides clear advantages when an application's access patterns are known upfront.
+
+\noindent\textbf{Predictable reads for known access patterns.} In general, a Query reads one partition key's items in sort-key order, and its latency and cost depend on the volume of data read rather than total table size; grouping related records into an item collection under one partition key replaces relational joins with a single request, supporting DynamoDB's core goal of predictable performance at any scale. In BrainstormBoard, everything in a room lives under \texttt{ROOM\#<room\_id>}, and the sort-key order places comments, ideas, and the room's \texttt{META} item together so one Query loads the entire board. On a table with 15,273 items, loading a 30-idea board took 37 ms at the median and consumed 1.5 read units, whereas a filtered Scan of the same room took 282 ms and 567 read units.
+
+\vspace{\baselineskip}
+
+\noindent\textbf{Rules enforced by the database (conditional writes and transactions).} Any write can include a condition expression evaluated atomically with the operation, and \texttt{TransactWriteItems} applies up to 100 actions all-or-nothing with serializable isolation, allowing applications to enforce uniqueness, existence, and state invariants without check-then-write race conditions. In our project, one vote per student, unique join codes, rejecting activity in closed rooms, and owner-only room closure are all enforced via condition expressions inside transactions. Under load, zero updates were lost: after every benchmark scenario, each idea's \texttt{vote\_count} matched both its \texttt{VOTE\#} items and the count of succeeded votes, and the slowest server-side \texttt{TransactWriteItems} call recorded by CloudWatch completed in 70 ms.
+
+\vspace{\baselineskip}
+
+\noindent\textbf{Free expiry of old data (TTL).} Time to Live deletes items automatically after a Unix epoch timestamp passes, at no cost and without consuming write capacity, while emitting deletion records to the stream like any other mutation. In our deployment, every item in a room stores the room's \texttt{expires\_at} timestamp; on AWS, TTL deletions occurred 11--17 minutes after expiration, whereas an equivalent PostgreSQL design requires a scheduled job to run \texttt{delete\_expired\_rooms()}.
+
+\vspace{\baselineskip}
+
+\noindent\textbf{Built-in change data capture (Streams).} DynamoDB Streams captures every item-level change for 24 hours (with optional before/after item images) in order per item and can invoke AWS Lambda directly, enabling reactive workflows without coupling notification logic into write paths. In BrainstormBoard, \texttt{broadcast.py} translates stream records into WebSocket updates without the HTTP write handlers knowing live updates exist. In our live-update benchmark, all 100 test updates arrived, with votes reaching connected browsers in 250 ms (median) and new ideas in 502 ms (median), avoiding the triggers and \texttt{LISTEN/NOTIFY} plumbing or external change-polling worker required in PostgreSQL.
+
+\vspace{\baselineskip}
+
+\noindent\textbf{Horizontal scaling across partition keys.} DynamoDB distributes items across partitions using a hash of the partition key and automatically adds and splits partitions as storage and traffic grow, allowing workloads spread across many partition keys to scale horizontally without manual sharding. In our benchmark, a single room plateaued at 65--80 votes/s, while the same class spread across 10 rooms reached 198--348 votes/s with zero changes to application code or table configuration because each room maps to its own partition key. By contrast, scaling a single-primary PostgreSQL deployment across many concurrent classes requires vertical scaling, read replicas, or application-managed sharding.
+
+\vspace{\baselineskip}
+
+\noindent\textbf{Fully managed and serverless operation.} DynamoDB requires no server provisioning, version upgrades, or manual patching, replicates every partition across three Availability Zones, and offers on-demand billing alongside provisioned capacity with burst buffers. Our entire stack deploys from a single \texttt{template.yaml} using an on-demand table that needed no upfront capacity sizing, while our provisioned test showed that a 20-unit table (within AWS's always-free tier) absorbed a 30-student burst as well as on-demand.
+
+\vspace{\baselineskip}
+
+\subsection{Weaknesses and Operational Trade-Offs}
+
+Those design choices carry clear trade-offs when query requirements evolve, writes converge on shared items, or strong relational guarantees are expected.
+
+\noindent\textbf{Unplanned queries are expensive.} Because DynamoDB has no joins and no query optimizer, reads are efficient only when served by a base-table key or a pre-built secondary index; answering a new question requires adding a GSI, restructuring keys, or running a full-table Scan. Querying all ideas submitted by one student across every room is a single indexed \texttt{SELECT} in PostgreSQL, whereas in DynamoDB it requires a new GSI or a Scan---which cost 567 read units compared to 1.5 read units for a targeted Query. Our schema had to be built upfront around 21 fixed access patterns (\texttt{P1}--\texttt{P21}).
+
+\vspace{\baselineskip}
+
+\noindent\textbf{No schema constraints, foreign keys, or normalization.} DynamoDB enforces uniqueness only on primary keys, leaving secondary uniqueness, referential integrity, and cross-item invariants to application key design and condition expressions, while denormalization shifts consistency work onto writes. In BrainstormBoard, join codes require separate \texttt{CODE\#<code>} items for uniqueness, every write includes a \texttt{ConditionCheck} on the room's \texttt{META} item, and copying \texttt{author\_name} onto ideas and comments means display-name updates appear only on new posts.
+
+\vspace{\baselineskip}
+
+\noindent\textbf{Hot keys and hot items.} Each partition supports up to 3,000 read units and 1,000 write units per second, and while adaptive capacity can isolate a hot item onto its own partition, it cannot split a single item across partitions. In our single-room benchmark, throughput topped out at 65--80 votes/s while consuming roughly half of the partition's 1,000 WCU limit because every post, vote, and comment transaction checked the same room \texttt{META} item.
+
+\vspace{\baselineskip}
+
+\noindent\textbf{Optimistic transactions incur double cost and conflicts.} DynamoDB transactions use optimistic concurrency control without locks, executing prepare and commit phases that double capacity cost per item and aborting conflicting transactions rather than queuing them. A three-item vote transaction costs roughly 6 write units, and cancelled attempts still consume capacity. At 300 students in one room, 63\% of votes required retries and 4\% (57 of 1,500) failed after five attempts; removing the room check cut vote conflicts from 1,688 to 16. PostgreSQL enforces the same invariant with a low-cost shared row lock (\texttt{FOR SHARE}) that lets concurrent votes proceed without blocking one another.
+
+\vspace{\baselineskip}
+
+\noindent\textbf{Capacity limits still cause throttling under sudden bursts.} On-demand tables scale immediately up to double their previous peak (starting from a default floor on a new table) and throttle bursts that exceed that envelope before scaling completes, while provisioned tables throttle once five-minute burst credits are exhausted. On a fresh on-demand table, single-room runs from 100 students upward experienced throttling---4,538 throttled requests during the 300-student vote phase and 46,083 write throttle events across the run---while the 20 WCU provisioned table exhausted burst capacity at 100 students and dropped to 3.5 votes/s.
+
+\vspace{\baselineskip}
+
+\noindent\textbf{Weaker consistency and background guarantees to design around.} Base-table reads default to eventual consistency, GSIs support only eventual consistency, TTL deletion is best-effort (documented as within a few days), and Streams guarantee ordering only per item with at-least-once Lambda delivery. Consequently, our reads explicitly check \texttt{expires\_at} rather than trusting TTL timing, the instructor room list on \texttt{GSI1} can briefly lag behind room creation, and the browser client applies vote totals rather than \texttt{+1} increments so duplicate or out-of-order WebSocket messages remain idempotent.
+
+\vspace{\baselineskip}
+
+\noindent\textbf{Vendor lock-in and a partial local emulator.} DynamoDB is proprietary to AWS, and its single-table key patterns and stream semantics do not port directly to other databases, while DynamoDB Local is suitable only for functional testing. In our testing, DynamoDB Local executed the same handlers but enforced no partition limits, produced no throttling or transaction conflicts, and never executed TTL deletions, requiring all performance benchmarks to run on AWS.
+
+\vspace{\baselineskip}
+
+\subsection{When Not to Use DynamoDB}
+
+Drawing on our empirical findings and the relational comparison with PostgreSQL, teams should avoid DynamoDB when an application exhibits any of the following characteristics.
+
+\noindent\textbf{Ad-hoc analytics and evolving reporting queries.} Workloads that frequently ask new cross-partition questions---such as finding the most active rooms across a week---require either continuous GSI proliferation or costly full-table scans, making a relational or analytical database (or an export pipeline to one) a better choice.
+
+\vspace{\baselineskip}
+
+\noindent\textbf{Highly relational domains with flexible traversal.} Data models dominated by many-to-many relationships and unpredictable multi-attribute filters rely on joins and a cost-based query optimizer that DynamoDB intentionally omits.
+
+\vspace{\baselineskip}
+
+\noindent\textbf{High-contention invariants on a single shared record.} When many concurrent writers must check or mutate the same item simultaneously, optimistic transactions convert contention into retries and failures, whereas a relational database's row-level locks queue writers cleanly.
+
+\vspace{\baselineskip}
+
+\noindent\textbf{Small, steady, single-node workloads.} A single classroom or low-traffic internal tool fits comfortably on one PostgreSQL instance with simpler schema evolution; DynamoDB's value emerges when traffic is bursty, partitioned across many keys, and teams want zero server administration.
+
+\vspace{\baselineskip}
+
+\subsection{Fit for BrainstormBoard}
+
+Overall, BrainstormBoard aligns closely with the workload profile DynamoDB is built for: a compact, well-defined set of 21 access patterns scoped primarily to individual room partitions, bursty classroom traffic, built-in real-time change streaming, and natural 24-hour data expiration. The primary point of friction was requiring every write transaction to check the shared room \texttt{META} item---an intentional trade-off that guarantees closed boards cannot be modified at the cost of single-room write contention under simultaneous class-wide voting.
