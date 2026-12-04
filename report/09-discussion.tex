@@ -1,5 +1,35 @@
-% not written yet.
-
 \section{Discussion: Strengths, Weaknesses and When Not to Use DynamoDB}\label{sec:discussion}
 
-\textit{To be written.}
+\subsection{Strengths of DynamoDB}
+
+Across our architecture analysis, implementation, and benchmark runs, DynamoDB's design provides clear advantages when an application's access patterns are known upfront.
+
+\noindent\textbf{Predictable reads for known access patterns.} In general, a Query reads one partition key's items in sort-key order, and its latency and cost depend on the volume of data read rather than total table size; grouping related records into an item collection under one partition key replaces relational joins with a single request, supporting DynamoDB's core goal of predictable performance at any scale. In BrainstormBoard, everything in a room lives under ROOM#<room_id>, and the sort-key order places comments, ideas, and the room's META item together so one Query loads the entire board. On a table with 15,273 items, loading a 30-idea board took 37 ms at the median and consumed 1.5 read units, whereas a filtered Scan of the same room took 282 ms and 567 read units.
+
+\vspace{\baselineskip}
+
+\noindent\textbf{Rules enforced by the database (conditional writes and transactions).} Any write can include a condition expression evaluated atomically with the operation, and TransactWriteItems applies up to 100 actions all-or-nothing with serializable isolation, allowing applications to enforce uniqueness, existence, and state invariants without check-then-write race conditions. In our project, one vote per student, unique join codes, rejecting activity in closed rooms, and owner-only room closure are all enforced via condition expressions inside transactions. Under load, zero updates were lost: after every benchmark scenario, each idea's vote_count matched both its VOTE# items and the count of succeeded votes, and the slowest server-side TransactWriteItems call recorded by CloudWatch completed in 70 ms.
+
+\vspace{\baselineskip}
+
+\noindent\textbf{Free expiry of old data (TTL).} Time to Live deletes items automatically after a Unix epoch timestamp passes, at no cost and without consuming write capacity, while emitting deletion records to the stream like any other mutation. In our deployment, every item in a room stores the room's expires_at timestamp; on AWS, TTL deletions occurred 11–17 minutes after expiration, whereas an equivalent PostgreSQL design requires a scheduled job to run delete_expired_rooms().
+
+\vspace{\baselineskip}
+
+\noindent\textbf{Built-in change data capture (Streams).} DynamoDB Streams captures every item-level change for 24 hours (with optional before/after item images) in order per item and can invoke AWS Lambda directly, enabling reactive workflows without coupling notification logic into write paths. In BrainstormBoard, broadcast.py translates stream records into WebSocket updates without the HTTP write handlers knowing live updates exist. In our live-update benchmark, all 100 test updates arrived, with votes reaching connected browsers in 250 ms (median) and new ideas in 502 ms (median), avoiding the triggers and LISTEN/NOTIFY plumbing or external change-polling worker required in PostgreSQL.
+
+\vspace{\baselineskip}
+
+\noindent\textbf{Horizontal scaling across partition keys.} DynamoDB distributes items across partitions using a hash of the partition key and automatically adds and splits partitions as storage and traffic grow, allowing workloads spread across many partition keys to scale horizontally without manual sharding. In our benchmark, a single room plateaued at 65–80 votes/s, while the same class spread across 10 rooms reached 198–348 votes/s with zero changes to application code or table configuration because each room maps to its own partition key. By contrast, scaling a single-primary PostgreSQL deployment across many concurrent classes requires vertical scaling, read replicas, or application-managed sharding.
+
+\vspace{\baselineskip}
+
+\noindent\textbf{Fully managed and serverless operation.} DynamoDB requires no server provisioning, version upgrades, or manual patching, replicates every partition across three Availability Zones, and offers on-demand billing alongside provisioned capacity with burst buffers. Our entire stack deploys from a single template.yaml using an on-demand table that needed no upfront capacity sizing, while our provisioned test showed that a 20-unit table (within AWS's always-free tier) absorbed a 30-student burst as well as on-demand.
+
+\vspace{\baselineskip}
+
+\subsection{Weaknesses and Operational Trade-Offs}
+
+\subsection{When Not to Use DynamoDB}
+
+\subsection{Fit for BrainstormBoard}
