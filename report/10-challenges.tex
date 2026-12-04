@@ -44,7 +44,7 @@ Developing and benchmarking BrainstormBoard exposed several practical challenges
 
 \noindent\textbf{Problem.} While \texttt{boto3}'s \texttt{Attr} and \texttt{Key} condition builders behave as expected on standalone operations such as \texttt{put\_item}, using them inside \texttt{TransactWriteItems} places expression attribute placeholders at the top level of the request payload in a manner rejected by DynamoDB.
 
-\noindent\textbf{Resolution.} We standardized all transaction conditions on explicit expression strings paired with manually constructed \texttt{\#name} and `:value` placeholder mappings.
+\noindent\textbf{Resolution.} We standardized all transaction conditions on explicit expression strings paired with manually constructed \texttt{\#name} and \texttt{:value} placeholder mappings.
 
 \noindent\textbf{Architectural Takeaway.} High-level SDK helpers do not always serialize identically across every API operation; inspecting the generated request structure is essential when an abstraction fails under transactional APIs.
 
