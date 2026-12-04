@@ -195,7 +195,7 @@ Then, the stream function sends it to every open socket in the room.
 
 TTL has to be run on AWS since DynamoDB Local doesn't delete expired items.
 For this demonstration, we ran \texttt{ttl\_demo.py} on AWS (run \texttt{20261127T011549Z}).
-The test script makes 3 rooms that expire after 5 minutes. Each room has 8 items:
+The test script makes 3 rooms that expire after 5 minutes. Each room has 9 items:
 the room itself, a join code item, 2 participants, 2 ideas, 2 votes and a comment, 27 items in total.
 Then the script checks every item, reads the table's stream for \texttt{REMOVE} records,
 and asks the HTTP API for each room and code.
@@ -234,6 +234,5 @@ with the user identity for these records being \texttt{dynamodb.amazonaws.com}.
 This is how \texttt{is\_ttl\_delete} tells a TTL delete from one of ours and sends \texttt{room\_expired} (Table~\ref{tab:messages}).
 
 \paragraph{There's no way to know when exactly something will be deleted beforehand.}
-Note that for our demonstration, AWS deleted the rooms around 11 to 17 minutes after expiry.
-AWS only promises deletion within a few days~\cite{ttl},
-so the same test would very likely record completely different times for when they're actually deleted.
+Note that AWS only promises deletion within a few days~\cite{ttl},
+so the same test would very likely record completely different timestamps for when they're actually deleted.
