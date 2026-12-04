@@ -8,7 +8,7 @@ Across our architecture analysis, implementation, and benchmark runs, DynamoDB's
 
 \vspace{\baselineskip}
 
-\noindent\textbf{Rules enforced by the database (conditional writes and transactions).} Any write can include a condition expression evaluated atomically with the operation, and TransactWriteItems applies up to 100 actions all-or-nothing with serializable isolation, allowing applications to enforce uniqueness, existence, and state invariants without check-then-write race conditions. In our project, one vote per student, unique join codes, rejecting activity in closed rooms, and owner-only room closure are all enforced via condition expressions inside transactions. Under load, zero updates were lost: after every benchmark scenario, each idea's vote_count matched both its VOTE# items and the count of succeeded votes, and the slowest server-side TransactWriteItems call recorded by CloudWatch completed in 70 ms.
+\noindent\textbf{Rules enforced by the database (conditional writes and transactions).} Any write can include a condition expression evaluated atomically with the operation, and TransactWriteItems applies up to 100 actions all-or-nothing with serializable isolation, allowing applications to enforce uniqueness, existence, and state invariants without check-then-write race conditions. In our project, one vote per student, unique join codes, rejecting activity in closed rooms, and owner-only room closure are all enforced via condition expressions inside transactions. Under load, zero updates were lost: after every benchmark scenario, each idea's vote_count matched both its VOTE\# items and the count of succeeded votes, and the slowest server-side TransactWriteItems call recorded by CloudWatch completed in 70 ms.
 
 \vspace{\baselineskip}
 
