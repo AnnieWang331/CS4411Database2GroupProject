@@ -1,4 +1,6 @@
 \section{Challenges and How We Overcame Them}\label{sec:challenges}
+% long code names in this section need extra room to break lines
+\setlength{\emergencystretch}{3em}
 
 Developing and benchmarking BrainstormBoard exposed several practical challenges spanning transaction semantics, contention under load, client-side benchmarking, SDK behavior, and AWS infrastructure configuration. Below we document the main challenges encountered and how they were resolved.
 
@@ -8,7 +10,7 @@ Developing and benchmarking BrainstormBoard exposed several practical challenges
 
 \noindent\textbf{Problem.} A naive read-then-write sequence---reading room state or checking prior votes before issuing a write---introduces race conditions. Between the read and the write, an instructor can close a room or a student can submit a duplicate vote from another browser tab, allowing conflicting operations to proceed.
 
-\noindent\textbf{Resolution.} Each rule was expressed as a conditional expression evaluated atomically within a \texttt{TransactWriteItems} operation. Writes targeting room items include a \texttt{ConditionCheck} verifying that the room remains open and unexpired (\texttt{\#status = :open AND expires\_at > :now}), while join-code uniqueness is enforced through a dedicated \texttt{CODE\#<code>} item guarded by \texttt{attribute\_not\_exists(PK)} or \texttt{expires\_at < :now}.
+\noindent\textbf{Resolution.} Each rule was expressed as a conditional expression evaluated atomically within a \texttt{Transact\allowbreak Write\allowbreak Items} operation. Writes targeting room items include a \texttt{ConditionCheck} verifying that the room remains open and unexpired (\texttt{\#status = :open AND expires\_at > :now}), while join-code uniqueness is enforced through a dedicated \texttt{CODE\#<code>} item guarded by \texttt{attribute\_not\_\allowbreak exists(PK)} or \texttt{expires\_at < :now}.
 
 \noindent\textbf{Architectural Takeaway.} Because DynamoDB does not provide relational unique constraints or foreign keys, domain invariants must be encoded directly into key structure and atomic transaction conditions.
 
@@ -52,9 +54,9 @@ Developing and benchmarking BrainstormBoard exposed several practical challenges
 
 \subsection{Over-Broad IAM Permissions and Event Source Mapping Updates}
 
-\noindent\textbf{Context.} Infrastructure-as-code definitions in \texttt{template.yaml} governing the stream-processing Lambda function and its DynamoDB stream trigger.
+\noindent\textbf{Context.} Infrastructure-as-code definitions in \texttt{template.\allowbreak yaml} governing the stream-processing Lambda function and its DynamoDB stream trigger.
 
-\noindent\textbf{Problem.} Using the AWS SAM \texttt{Events: Type: DynamoDB} shorthand attached the managed \texttt{AWSLambdaDynamoDBExecutionRole}, granting stream read permissions across all DynamoDB streams in the account (\texttt{Resource: "*"}). Transitioning to an explicit \texttt{AWS::Lambda::EventSourceMapping} failed on an existing stack with \texttt{409 AlreadyExists} because CloudFormation provisions the new mapping prior to removing the existing one, whereas Lambda permits only one mapping per stream and function pair.
+\noindent\textbf{Problem.} Using the AWS SAM \texttt{Events: Type: DynamoDB} shorthand attached the managed \texttt{AWSLambda\allowbreak DynamoDB\allowbreak ExecutionRole}, granting stream read permissions across all DynamoDB streams in the account (\texttt{Resource: "*"}). Transitioning to an explicit \texttt{AWS::Lambda::EventSourceMapping} failed on an existing stack with \texttt{409 AlreadyExists} because CloudFormation provisions the new mapping prior to removing the existing one, whereas Lambda permits only one mapping per stream and function pair.
 
 \noindent\textbf{Resolution.} We replaced the shorthand with an explicit \texttt{AWS::Lambda::EventSourceMapping} scoped to \texttt{Table.StreamArn}, and on existing stacks we performed an intermediate deployment without the mapping before applying the new mapping configuration (fresh stack deployments do not encounter this conflict).
 
@@ -68,4 +70,4 @@ Developing and benchmarking BrainstormBoard exposed several practical challenges
 
 \noindent\textbf{Reconciling board reloads with concurrent live updates.} Because WebSocket connections only receive events emitted after connection establishment and clients reload the board over HTTPS upon connecting, an in-flight reload could overwrite a more recent live event. Queueing incoming messages during reloads, transmitting vote totals rather than incremental deltas, and updating only the targeted DOM element (preserving cursor positions in active comment inputs) extended stream idempotency to the client.
 
-\noindent\textbf{Handling differing stream record schemas across APIs.} A TTL verification pass observed 27 \texttt{REMOVE} stream records without identifying TTL deletions because the DynamoDB Streams \texttt{GetRecords} API uses \texttt{\{"Type", "PrincipalId"\}} whereas Lambda event delivery uses \texttt{\{"type", "principalId"\}}, and synthetic unit tests only reflected the Lambda format. Adding schema normalization in \texttt{stream\_events.from\_get\_records} and incorporating a real AWS TTL record as a test fixture ensured test coverage against actual service payloads.
+\noindent\textbf{Handling differing stream record schemas across APIs.} A TTL verification pass observed 27 \texttt{REMOVE} stream records without identifying TTL deletions because the DynamoDB Streams \texttt{GetRecords} API uses \texttt{\{"Type", "PrincipalId"\}} whereas Lambda event delivery uses \texttt{\{"type", "principalId"\}}, and synthetic unit tests only reflected the Lambda format. Adding schema normalization in \texttt{stream\_events.\allowbreak from\_get\_records} and incorporating a real AWS TTL record as a test fixture ensured test coverage against actual service payloads.
