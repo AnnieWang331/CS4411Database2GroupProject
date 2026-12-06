@@ -54,10 +54,17 @@
 \pagenumbering{roman}
 
 \begin{abstract}
-% about 150 words, write it last: what dynamodb is, what we built, 3 results (one room 65-80
-% votes/s vs 10 rooms 200-350, query 1.5 rcu vs scan 567 rcu, live updates 250-500 ms) and a
-% one line conclusion.
-\textit{To be written.}
+Amazon DynamoDB is a fully managed key-value and document database. It spreads data over
+partitions by hashing a key and keeps 3 copies across Availability Zones. To study it, we built a
+real-time brainstorm board for classrooms (an instructor opens a room, students join with a code,
+post and vote on ideas, and the board updates live). It's one table where each room is one
+partition, rules like one vote per student are condition expressions inside transactions, TTL
+deletes old rooms and Streams push changes to browsers over WebSockets. We measured it on AWS under
+simulated classroom load and compared it with a PostgreSQL design. A \texttt{Query} loaded a board
+for 1.5 read units, while a \texttt{Scan} used 567. One room topped out at 66--79 votes a second,
+but the same class spread over 10 rooms reached 198--348, since every write checks the room's
+\texttt{META} item. A vote reached the other browsers in about 250~ms and a new idea in about
+500~ms. DynamoDB fits this kind of app well, as long as its access patterns are known up front.
 \end{abstract}
 
 \tableofcontents
