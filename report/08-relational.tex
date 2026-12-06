@@ -136,7 +136,6 @@ including which checks depend on the room's state when an operation runs.
   \end{tabularx}
 \end{table}
 
-\newpage
 
 \noindent\textbf{Uniqueness and Relationships.} The join-code and voting rules show how both designs use keys to enforce uniqueness in the database. 
 In our DynamoDB schema, each join code and student's vote on an existing idea has a specific item key. The write will then check if an item with that key exists already and whether it can be replaced. 

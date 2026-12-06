@@ -63,7 +63,7 @@ idea stores a \texttt{vote\_count}.
 A \emph{global secondary index} (GSI) provides a precomputed access path with
 its own key schema. The board's \texttt{GSI1} groups room items by instructor,
 so the application can list an instructor's rooms even though the base table
-keys those rooms by room ID.DynamoDB copies selected attributes from the base table into the index.
+keys those rooms by room ID. DynamoDB copies selected attributes from the base table into the index.
 This selection is called the \emph{index projection}. For example, if
 \texttt{GSI1} includes the room's \texttt{topic} in its projection, the
 instructor's room list can display the topic directly from the index query
@@ -217,7 +217,7 @@ and you will pay for the reads and writes that you actually use. This makes on-d
 good fit for unpredictable traffic loads because you do not need to estimate read and write 
 capacity in advance. Within throughput limits, a table can immediately handle up to double 
 its previous traffic peak. If traffic exceeds that level within 30 minutes of reaching the 
-previous traffic peak, DynamoDB may throttle requests.\cite{on-demand}.
+previous traffic peak, DynamoDB may throttle requests~\cite{on-demand}.
 
 \vspace{\baselineskip}
 
@@ -228,7 +228,7 @@ if some of it goes unused. Optional auto scaling allows you to adjust capacity b
 minimum and a maximum that the developer chooses to keep usage near a target percentage of 
 the allocated capacity. Provisioned capacity is measured in read capacity units (RCUs) and 
 write capacity units (WCUs). One RCU supports one strongly consistent read per second for an item
-up to 4 KB. One WCU supports one standard write per second for an item up to 1 KB. \cite{provisioned}.
+up to 4 KB. One WCU supports one standard write per second for an item up to 1 KB~\cite{provisioned}.
 DynamoDB will throttle requests when sustained read or write demand exceeds the provisioned capacity.
 
 \subsection{Security: Access Control and Encryption}
@@ -239,7 +239,7 @@ DynamoDB will throttle requests when sustained read or write demand exceeds the 
 to authenticate who is making a request and check whether they have permission
 to perform the requested action \cite{devguide-intro}. IAM policies let developers
 grant services only the permission they need. For example, a service can read a table
-without having the permission to delete items \cite{dynamodb-iam} In BrainstormBoard, each
+without having the permission to delete items \cite{dynamodb-iam}. In BrainstormBoard, each
 Lambda function has an IAM role that grants the permissions it needs. For example, the
 stream-processing function can query the table, delete items, read the table's DynamoDB stream,
 and send messages through the WebSocket API.
@@ -249,7 +249,7 @@ and send messages through the WebSocket API.
 \noindent\textbf{Encryption at rest.} DynamoDB automatically encrypts data saved
 on persistent storage using AES-256. This protects table data, secondary
 indexes, stream records, and backups. DynamoDB uses a hierarchy of encryption keys. The AWS KMS
-key encrypts the root key in that hierarchy. \cite{encryption-how-it-works}. BrainstormBoard uses
+key encrypts the root key in that hierarchy~\cite{encryption-how-it-works}. BrainstormBoard uses
 this default AWS-owned key to encrypt its table at rest. We configured the deployment file, 
 \texttt{template.yaml}, to use this key for the table by setting \texttt{SSEEnabled: false}.
 
@@ -261,4 +261,3 @@ automatically for authorized reads, so someone with stolen credentials
 that grant read access can still retrieve readable data
 \cite{devguide-intro}.
 
-\newpage
