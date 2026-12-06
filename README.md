@@ -950,5 +950,5 @@ sam delete
 | Wei Ting Wang          | Annie          | [@AnnieWang331](https://github.com/AnnieWang331) |
 | Myoungji Cho           | Roah           | [@Roahcho](https://github.com/Roahcho)           |
 | Alexander King Perocho | Alex           | [@perochoa](https://github.com/perochoa)         |
-| Sachin Singh           | Sachin         |                                                  |
+| Sachin Singh           | Sachin         | [@Sach-2](https://github.com/Sach-2)             |
 | Muhammad Haadi Khawaja | Muhammad       | [@mkhawa5](https://github.com/mkhawa5)           |
