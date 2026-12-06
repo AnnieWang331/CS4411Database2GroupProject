@@ -1,5 +1,26 @@
-% not written yet.
-
 \section{Conclusion}\label{sec:conclusion}
 
-\textit{To be written.}
+To study and explore Amazon DynamoDB for our project,
+we developed an application around the strengths of the service.
+We built a real-time brainstorm board used for classrooms and deployed it on AWS.
+We measured our service under simulated classroom load,
+and compared it with an equivalent PostgreSQL design.
+
+From building and testing with our project, we have three key takeaways.
+First and foremost, designing the table around known access patterns is very efficient:
+each room is one partition key. One \texttt{Query} loads a whole board for 1.5 read units,
+compared to a \texttt{Scan}, which used 567. The trade-off is flexibility.
+If a question wasn't planned for, it needs a new index or a \texttt{Scan}.
+Second, keeping condition expressions inside transactions made the rules stay consistent with updates even under heavy load.
+But that also set our limit since writes check the room's \texttt{META} item,
+which can end up with results like one room topping out at 65--80 votes a second while 10 rooms reached 198--348.
+Third, TTL and Streams replaced the cleanup job and the live-update plumbing.
+But it came with additional design to work around TTL's looser timing with deletion,
+and we did so by checking \texttt{expires\_at} on every read because we don't know exactly when an item is deleted.
+
+Our brainstorm board project worked well with DynamoDB.
+There's only a small list of access patterns, and they were predictable.
+Most of the operations happen inside their room, traffic is bursty, and old rooms disappear on their own.
+It was an interesting and worthwhile experience
+to plan our access patterns with our specific database in mind, and it paid off well.
+By designing a system around the database, we learned quite a lot about the unique abilities of DynamoDB.
