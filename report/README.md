@@ -12,7 +12,7 @@ main.tex                    Title page, abstract, contents and the order of the 
 appendix-*.tex              Appendix A (reproducing our results) and B (all access patterns)
 references.bib              All our references, cited with \cite{key}
 IEEEtran.bst                The IEEE reference style, here so the report builds anywhere
-figures/                    Images that only the report uses (the Western logo)
+figures/                    The report's images: the Western logo, charts and screenshots
 ```
 
 Each section starts with `\section{...}\label{sec:...}`. To point at another section, use
@@ -21,7 +21,8 @@ Each section starts with `\section{...}\label{sec:...}`. To point at another sec
 
 ## Getting the PDF
 
-Easiest first:
+The PDF we submitted is [`deliverables/cs4411-group-20-report.pdf`](../deliverables/cs4411-group-20-report.pdf).
+To build it yourself, easiest first:
 
 - No installs: ci builds the report on every PR and push to `main`. Open the run in the Actions
   tab and download `report-pdf` under Artifacts.
