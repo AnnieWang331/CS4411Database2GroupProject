@@ -44,8 +44,10 @@ ahead of time, which makes it a good fit for DynamoDB's data modelling. The proj
   [the proposal](docs/project-info/cs4411-group-20-project-proposal.pdf))
 - Final report: [PDF](deliverables/cs4411-group-20-report.pdf) (LaTeX source in
   [`report/`](report/README.md))
-- 15-minute recorded group presentation with a live demo: slides as
-  [PDF](deliverables/cs4411-group-20-slides.pdf) and [PowerPoint](deliverables/cs4411-group-20-slides.pptx)
+- Recorded group presentation with a live demo: [YouTube](https://youtu.be/wK0zuFlyXDc) or the
+  [video file](deliverables/cs4411-group-20-presentation.mp4), with slides as
+  [PDF](deliverables/cs4411-group-20-slides.pdf) and
+  [PowerPoint](deliverables/cs4411-group-20-slides.pptx)
 - Complete project artifacts for reproducibility: source code, datasets, and supporting materials
 
 Final deadline: **December 6, 2026**
@@ -708,7 +710,7 @@ docs/benchmark.md      What the classroom load benchmark measured, and what it m
 docs/relational.md     The same board in PostgreSQL, compared pattern by pattern
 docs/challenges.md     Challenges we hit and how we got past them (for the presentation)
 docs/project-info/     Course requirements: project outline, grading rubric and our proposal
-deliverables/          What we submitted: the final report and presentation slides
+deliverables/          What we submitted: the final report, presentation slides and video
 template.yaml          The AWS deployment (SAM): table, HTTP and WebSocket APIs, live-update
                        function, web hosting
 samconfig.toml         Settings for `sam deploy` (stack name, region)
