@@ -47,11 +47,11 @@ BrainstormBoard implements the core classroom workflow that was outlined in our 
 \end{table}
 
 \vspace{\baselineskip}
-Our proposal also listed \textbf{idea moderation} and \textbf{room expiry controls} as optional features that we could implement if time permitted. With the given time, we completed the core workflow and also added commenting to our project. Idea moderation would have given instructors a means to manage individual submissions of ideas during the discussion. Instead, in the final application, instructors can close the room as a whole, as there are no controls for moderating individual ideas. Additionally, room expiry controls would have given instructors control over when a room expires. In our final application, it handles room expiry automatically using DynamoDB TTL to clean up expired room data.
+Our proposal also listed \textbf{idea moderation} and \textbf{room expiry controls} as optional features that we could implement if time permitted. With the given time, we completed the core workflow and also added commenting to our project. Idea moderation would have given instructors a means to manage individual submissions of ideas during the discussion. Instead, in the final application, instructors can close the room as a whole, as there are no controls for moderating individual ideas. Additionally, room expiry controls would have given instructors control over when a room expires. Our final application handles room expiry automatically using DynamoDB TTL to clean up expired room data.
 
 \subsection*{Limitations}
 
-BrainstormBoard does not require the users to sign in to use the product. The API identifies each user using the \texttt{X-User-Id header}. This information is provided by the client on a call and accepted without verification. In this, the application cannot reliably attribute an idea or vote to the student who submitted it. This same limitation also affects room closure. When room closure is requested, the API checks whether the supplied ID matches the room owner's ID, so someone who knows or can guess that ID can close the room as well.
+BrainstormBoard does not require the users to sign in to use the product. The API identifies each user using the \texttt{X-User-Id} header. This information is provided by the client on a call and accepted without verification. Because of this, the application cannot reliably attribute an idea or vote to the student who submitted it. This same limitation also affects room closure. When room closure is requested, the API checks whether the supplied ID matches the room owner's ID, so someone who knows or can guess that ID can close the room as well.
 
 
 \vspace{\baselineskip}\noindent We considered adding sign-in through Amazon Cognito during development, but

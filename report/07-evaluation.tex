@@ -187,7 +187,7 @@ can't be split (it gets at most one partition's limit~\cite{burst-adaptive}). Ou
 DynamoDB doesn't show partition counts or splits, so we can't say exactly which limit we hit.
 
 \paragraph{DynamoDB stayed fast.} The slowest successful \texttt{TransactWriteItems} that
-CloudWatch saw on the server side all run took 70~ms. The seconds students waited were retries
+CloudWatch saw on the server side during the whole run took 70~ms. The seconds students waited were retries
 and backoff on the client, not slow requests.
 
 \subsection{On-Demand versus Provisioned Capacity}\label{sec:eval-capacity}
