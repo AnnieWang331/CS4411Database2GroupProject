@@ -52,8 +52,8 @@ ahead of time, which makes it a good fit for DynamoDB's data modelling. The proj
 
 Final deadline: **December 6, 2026**
 
-The course's project outline, the peer-review rubric and our proposal are in
-[docs/project-info/](docs/project-info/).
+The course's project outline, the peer-review rubric, the Kritik peer review rubric and
+instructions, and our proposal are in [docs/project-info/](docs/project-info/).
 
 ## Running the project locally
 
@@ -709,7 +709,9 @@ docs/api.md            The HTTP and WebSocket APIs: routes, errors, live-update 
 docs/benchmark.md      What the classroom load benchmark measured, and what it means
 docs/relational.md     The same board in PostgreSQL, compared pattern by pattern
 docs/challenges.md     Challenges we hit and how we got past them (for the presentation)
-docs/project-info/     Course requirements: project outline, grading rubric and our proposal
+docs/discussion.md     Strengths, weaknesses and when not to use DynamoDB (notes for the report)
+docs/project-info/     Course requirements: project outline, rubrics, Kritik instructions and
+                       our proposal
 deliverables/          What we submitted: the final report, presentation slides and video
 template.yaml          The AWS deployment (SAM): table, HTTP and WebSocket APIs, live-update
                        function, web hosting
@@ -745,6 +747,7 @@ sql/                   The same board in PostgreSQL, for the relational comparis
                        (schema, one function per access pattern, checks, demo data)
 benchmarks/results/    Measurements we ran, as CSV: TTL delete delays and benchmark runs
 benchmarks/charts/     The benchmark charts for the report
+benchmarks/screenshots/ Screenshots of the demo and the TTL run, used in the report
 report/                The final report (LaTeX); report/README.md says how to build the PDF
 tests/                 Our tests (most run against DynamoDB Local; tests/infra checks
                        template.yaml)

@@ -96,8 +96,8 @@ So the rule "no votes in a closed room", which costs us thousands of conflicts i
 - **One server.** All of this runs on one primary, with a fixed number of connections. A
   classroom is fine, but scaling to many busy classes means a bigger machine, read replicas or
   sharding by room ourselves. DynamoDB spreads rooms over partitions and on-demand capacity
-  without us doing anything, which is why 10 rooms did 200-350 votes a second while one did
-  65-80.
+  without us doing anything, and each room has its own `META` item to conflict on, which is why
+  10 rooms did 200-350 votes a second while one did 65-80.
 - **Locks can wait.** A long transaction holding the room `FOR SHARE` makes a close wait.
   DynamoDB's optimistic approach never waits, it fails fast and leaves retries to the client.
 

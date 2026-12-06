@@ -178,7 +178,7 @@ Some choices we made:
   item, and every connection would cost an extra index write. Connection ids come from API
   Gateway and we don't control their format, so we reject any id containing `#`.
 - **Everything copies the room's `expires_at`.** Because of that, we can't easily make a room last
-  longer once it's created (we'd have to update every item in it), so we left that out for now.
+  longer once it's created (we'd have to update every item in it), so we left that out.
 
 ## 3. Table settings
 
@@ -370,9 +370,10 @@ with `GoneException`, and TTL removes whatever is left when the room expires.
   write units per second [4]. Since a whole room lives in one partition, all of its traffic goes
   to the same place. We measured it ([benchmark.md](benchmark.md)): with the whole class acting
   at the same moment, one room did about 65-80 votes a second, while the successful votes used
-  about half of the 1,000 write units. From 100 students up the room was throttled too, on a
-  new on-demand table. Splitting a room across partitions (*write sharding* [5]) wouldn't
-  fix the bigger problem, which is conflicts (next point), so we don't.
+  under half of the 1,000 write units (cancelled attempts aren't counted). From 100 students up
+  the room was throttled too, on a new on-demand table. Splitting a room across partitions
+  (*write sharding* [5]) wouldn't fix the bigger problem, which is conflicts (next point), so we
+  don't.
 - **Transaction conflicts are the real risk.** If two transactions touch the same item at the same
   time, one of them gets cancelled [6]. Two items get touched a lot:
   - the room item, which every post, vote and comment checks, and
@@ -504,7 +505,7 @@ Our answer, or what we did instead, is in brackets.
    [14]. (Decided 2026-10-18: on-demand for the demo, paid with the new account's Free plan
    credits. `--provisioned` is there as a free backup option.)
 2. **Logins.** Do we use real accounts (for example Amazon Cognito) or keep client-made user ids?
-   (Client-made ids for now.)
+   (Client-made ids. Logins were left out because of time; see the report's scope section.)
 3. **Votes in closed rooms.** Should voting stop when a room closes? Skipping the room check on
    votes would mean fewer conflicts: in our benchmark, 16 instead of 1,688 at 300 students
    ([benchmark.md](benchmark.md) section 3). (Decided 2026-11-26: keep the check, so a closed
@@ -512,9 +513,9 @@ Our answer, or what we did instead, is in brackets.
 4. **How long rooms last.** What should the default be, and can instructors extend it? Extending
    means updating every item in the room. (24 hours, can't be extended.)
 5. **Editing and deleting.** Can people edit or delete their ideas and comments? That would need
-   new access patterns and stream events. (Not for now.)
+   new access patterns and stream events. (Left out.)
 6. **"Rooms I've joined" for students.** We could add participant items to GSI1 with
-   `GSI1PK = USER#<user>` and `GSI1SK = JOINED#<time>#<room_id>`. (Not for now.)
+   `GSI1PK = USER#<user>` and `GSI1SK = JOINED#<time>#<room_id>`. (Left out.)
 7. **Storing WebSocket connections.** (Decided 2026-11-18: in the room as `WS#<connection_id>`,
    plus a `CONN#<connection_id>` lookup item for disconnects; see 4.8.)
 

@@ -11,10 +11,10 @@ yourself.
 - One room is one partition, so a whole class shares it. Against a real table, a busy room
   topped out at about **65-80 votes a second** however many students there were, while the same
   class spread over 10 rooms did **200-350**.
-- The limit isn't the 1,000 write units per partition. It's the room's `META` item: every post,
-  vote and comment checks it inside its transaction, and two transactions that touch the same
-  item at once conflict. At 300 students, almost two thirds of the votes had to be retried and
-  4% failed after all five attempts.
+- Most of the wait came from the room's `META` item, not the 1,000 write units per partition:
+  every post, vote and comment checks it inside its transaction, and two transactions that touch
+  the same item at once conflict. At 300 students, almost two thirds of the votes had to be
+  retried and 4% failed after all five attempts.
 - Dropping the room check from votes (open question 3) cut vote conflicts from 1,688 to 16 and
   no vote failed. It's the clearest result we have.
 - Nothing was lost. After every scenario, each idea's `vote_count` matched its vote items and
@@ -126,9 +126,10 @@ of retries, which is why the median stays around 200 ms but the 95th percentile 
 second to 14 seconds. With 10 rooms, 100 students voted at 348 a second with a 95th percentile
 of 363 ms.
 
-The successful votes in the hot room used about 430-515 write units a second, about half the
-1,000 per partition that AWS documents [2]. So the room didn't run out of partition capacity:
-the votes cancelled each other.
+The successful votes in the hot room used about 430-515 capacity units a second (about 395-475
+of them write units), under half the 1,000 write units per partition that AWS documents [2].
+Cancelled attempts also use capacity and aren't in these numbers, so we can't rule capacity
+out, but most of the wait came from votes cancelling each other (section 3).
 
 ## 3. Transaction conflicts and the room check
 
