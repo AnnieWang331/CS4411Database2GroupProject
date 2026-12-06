@@ -25,10 +25,10 @@ Each entry has the problem, how we fixed it, and what it taught us about DynamoD
 
 - **Where:** `ideas.vote`, the `hot-room` and `no-room-check` benchmark scenarios on AWS
 - **Problem:** we expected the single-room partition (1,000 WCU) to be the limit. Instead a room
-  topped out at about 65-80 votes/s at every class size while using about half of the
-  partition's write units. At 300 students two thirds of the votes were retried and 4% failed
-  after 5 attempts. The cause was the room's `META` item, which every post, vote and comment
-  checks in its transaction.
+  topped out at about 65-80 votes/s at every class size while the successful votes used under
+  half of the partition's write units. At 300 students two thirds of the votes were retried and
+  4% failed after 5 attempts. Most of the wait came from the room's `META` item, which every
+  post, vote and comment checks in its transaction.
 - **Fix:** we measured it instead of guessing. Without the room check, vote conflicts went from
   1,688 to 16, none failed, and throughput nearly tripled. We kept the check anyway so a closed
   board can't change, and report the cost as a trade-off (`docs/benchmark.md` section 3).

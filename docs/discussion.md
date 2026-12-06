@@ -106,9 +106,11 @@ general" should cite the Developer Guide or Elhemali et al. (USENIX ATC '22) in 
   is. Adaptive capacity can move a hot item onto its own partition, but it can't split a single
   item. The usual fix is spreading writes over more keys (write sharding), at the cost of more
   complex reads.
-- **In our project:** a room topped out at 65-80 votes/s while using about half of the partition's
-  1,000 write units. The limit was the room's `META` item, which every post, vote and comment
-  checks in its transaction (`docs/benchmark.md` sections 2-4, `docs/challenges.md` challenge 2).
+- **In our project:** a room topped out at 65-80 votes/s while the successful votes used under
+  half of the partition's 1,000 write units. Cancelled attempts aren't counted, so capacity can't
+  be ruled out, but most of the wait came from the room's `META` item, which every post, vote
+  and comment checks in its transaction (`docs/benchmark.md` sections 2-4, `docs/challenges.md`
+  challenge 2).
 
 ### 4. Optimistic transactions: double cost, conflicts instead of waiting
 
